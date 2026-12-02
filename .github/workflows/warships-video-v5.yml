@@ -1,0 +1,68 @@
+name: Warships Video Frames (chunked)
+
+# Full-video frame render for "10 Warships vs 10 Fighter Jets" — V5 FILM
+# (1837 frames, stem 61.221 s at 30 fps). The scene is a pure function of t,
+# so 8 matrix jobs render disjoint frame ranges in parallel; each uploads
+# its PNG chunk as an artifact.
+# Project lives at projects/warships-video/ (video.html + frames.mjs + vendor/).
+# After all jobs finish: download every warships-frames-* artifact BY EXACT
+# NAME (the browser downloads folder is shared across chats — never glob),
+# unzip into a NEW frames_full_v5/ folder (f00000.png ... f01836.png), verify
+# exactly 1837 frames, then run the QC gate (BOSS_PACKET §8) BEFORE the local
+# assembly:  python3 assemble_v5.py frames_full_v5/
+# See v5/BOSS_PACKET.md (Packet D) for the full dispatch packet.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/warships-video.yml'
+      - 'projects/warships-video/**'
+
+permissions:
+  contents: read
+
+jobs:
+  render-chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {start: 0, end: 230}
+          - {start: 230, end: 460}
+          - {start: 460, end: 690}
+          - {start: 690, end: 920}
+          - {start: 920, end: 1150}
+          - {start: 1150, end: 1380}
+          - {start: 1380, end: 1610}
+          - {start: 1610, end: 1837}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install headless Chromium shell
+        run: |
+          npx -y @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/browsers"
+          find "$HOME/browsers" -name 'chrome-headless-shell' -type f
+
+      - name: Render frames ${{ matrix.start }}-${{ matrix.end }}
+        working-directory: projects/warships-video
+        run: |
+          export CHROME_PATH="$(find "$HOME/browsers" -name 'chrome-headless-shell' -type f | head -1)"
+          echo "CHROME_PATH=$CHROME_PATH"
+          mkdir -p frames_out
+          node frames.mjs ${{ matrix.start }} ${{ matrix.end }} frames_out
+          ls frames_out | wc -l
+
+      - name: Upload frame chunk
+        uses: actions/upload-artifact@v4
+        with:
+          name: warships-frames-${{ matrix.start }}-${{ matrix.end }}
+          path: projects/warships-video/frames_out/*.png
+          retention-days: 7
