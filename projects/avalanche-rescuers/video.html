@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<title>4 Mountain Rescuers vs 1 Avalanche — FILM (1876 frames)</title>
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head><body>
+<script>window.__SHOTS = [{"start_frame": 10, "end_frame": 130}, {"start_frame": 130, "end_frame": 250}, {"start_frame": 250, "end_frame": 343}, {"start_frame": 343, "end_frame": 465}, {"start_frame": 465, "end_frame": 560}, {"start_frame": 560, "end_frame": 653}, {"start_frame": 653, "end_frame": 766}, {"start_frame": 766, "end_frame": 864}, {"start_frame": 864, "end_frame": 970}, {"start_frame": 970, "end_frame": 1102}, {"start_frame": 1102, "end_frame": 1212}, {"start_frame": 1212, "end_frame": 1309}, {"start_frame": 1309, "end_frame": 1451}, {"start_frame": 1451, "end_frame": 1533}, {"start_frame": 1533, "end_frame": 1660}, {"start_frame": 1660, "end_frame": 1798}, {"start_frame": 1798, "end_frame": 1876}];
+window.__TOTAL = 1876;
+window.__HITS = {"alive": 1082, "crack": 1471, "roars": 1568};
+</script>
+<script type="module">
+// 4 Mountain Rescuers vs 1 Avalanche — Mirror Action Kit film page.
+// Coded three.js real-3D (warships V6 lineage): PBR + procedural canvas
+// textures, PMREM sky, ACES. Characters = L1 youngman identity on a jointed
+// L15-grade rig (walk/run cycles, two-bone IK grips, talk viseme).
+// Motion is a pure function of the frame number — chunk-safe.
+// BEATS injected by build_film.py (window.__SHOTS, __TOTAL, __HITS).
+import * as THREE from 'three';
+
+const W = window.innerWidth || 1080, H = window.innerHeight || 1920;
+const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xa8c4e2, 90, 300);
+const camera = new THREE.PerspectiveCamera(55, W / H, 0.1, 900);
+
+// ---------- sky + PMREM environment (warships recipe) ----------
+const SUN_DIR = new THREE.Vector3(0.62, 0.30, -0.45).normalize(); // low dawn sun, east-back
+function skyScene() {
+  const s = new THREE.Scene();
+  const geo = new THREE.SphereGeometry(50, 24, 16);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: {sunDir: {value: SUN_DIR}},
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: `varying vec3 vDir; uniform vec3 sunDir;
+      void main(){
+        float y = clamp(vDir.y, -0.1, 1.0);
+        vec3 col = mix(vec3(0.80,0.86,0.94), vec3(0.22,0.44,0.78), smoothstep(0.0,0.55,y));
+        col = mix(vec3(0.98,0.80,0.60), col, smoothstep(-0.02,0.16,y)); // dawn band
+        float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
+        col += vec3(1.0,0.78,0.48)*pow(s, 600.0)*2.2;  // sun disc
+        col += vec3(1.0,0.72,0.42)*pow(s, 10.0)*0.22;  // warm glow
+        gl_FragColor = vec4(col, 1.0);
+      }`});
+  s.add(new THREE.Mesh(geo, mat));
+  return s;
+}
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(skyScene(), 0.04).texture;
+  scene.environmentIntensity = 0.85;
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(430, 32, 20),
+    new THREE.ShaderMaterial({side: THREE.BackSide, depthWrite: false,
+      uniforms: {sunDir: {value: SUN_DIR}},
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+      fragmentShader: `varying vec3 vDir; uniform vec3 sunDir;
+        void main(){
+          float y = clamp(vDir.y, -0.1, 1.0);
+          vec3 col = mix(vec3(0.80,0.86,0.94), vec3(0.22,0.44,0.78), smoothstep(0.0,0.55,y));
+          col = mix(vec3(0.98,0.80,0.60), col, smoothstep(-0.02,0.16,y));
+          float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
+          col += vec3(1.0,0.78,0.48)*pow(s, 600.0)*2.2;
+          col += vec3(1.0,0.72,0.42)*pow(s, 10.0)*0.22;
+          gl_FragColor = vec4(col, 1.0);
+        }`}));
+  scene.add(dome);
+}
+const sun = new THREE.DirectionalLight(0xffd9a6, 3.0);
+sun.position.copy(SUN_DIR).multiplyScalar(160);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -70; sun.shadow.camera.right = 70;
+sun.shadow.camera.top = 70; sun.shadow.camera.bottom = -70;
+sun.shadow.camera.far = 400; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
+scene.add(sun); scene.add(sun.target);
+scene.add(new THREE.HemisphereLight(0xbdd3ee, 0x5a6c84, 0.65));
+const fill = new THREE.DirectionalLight(0xdfe9ff, 0.5);
+fill.position.set(-60, 50, 90); scene.add(fill);
+
+// ---------- terrain ----------
+function groundH(x, z) {
+  let h = 0;
+  h += 11.0 / (1 + Math.exp(-((-z - 24) / 16)));
+  h += 7.0 * Math.exp(-Math.pow((z + 72) / 20, 2));
+  h += 4.5 / (1 + Math.exp(-((z - 20) / 2.6)));
+  h += 1.6 * Math.sin(x * 0.045 + 1.7) * Math.cos(z * 0.05);
+  h += 0.9 * Math.sin(x * 0.16) * Math.sin(z * 0.13 + 0.6);
+  h -= 1.3 * Math.exp(-(Math.pow((x - 2.5) / 7, 2) + Math.pow((z - 3) / 7, 2)));
+  return h;
+}
+function canvasTex(size, draw, repeat) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (repeat) t.repeat.set(repeat, repeat);
+  t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const snowTex = canvasTex(512, (g, s) => {
+  g.fillStyle = '#e9eef4'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 5200; i++) {
+    const v = 225 + rnd() * 30;
+    g.fillStyle = `rgba(${v - 25},${v - 12},${v},${0.25 + rnd() * 0.4})`;
+    g.fillRect(rnd() * s, rnd() * s, 1.6, 1.6);
+  }
+  for (let i = 0; i < 260; i++) { // sparkle
+    g.fillStyle = 'rgba(255,255,255,0.95)';
+    g.fillRect(rnd() * s, rnd() * s, 1.2, 1.2);
+  }
+  for (let i = 0; i < 40; i++) { // soft drifts shading
+    const x = rnd() * s, y = rnd() * s, r = 20 + rnd() * 60;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(168,188,214,0.16)'); gr.addColorStop(1, 'rgba(168,188,214,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+}, 46);
+{
+  const geo = new THREE.PlaneGeometry(340, 340, 150, 150);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, groundH(pos.getX(i), pos.getZ(i)));
+  geo.computeVertexNormals();
+  const terr = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    map: snowTex, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.5}));
+  terr.receiveShadow = true;
+  scene.add(terr);
+}
+// distant peaks (silhouette ring)
+{
+  const peakMat = new THREE.MeshStandardMaterial({color: 0x8fa8c4, roughness: 1});
+  const snowMat = new THREE.MeshStandardMaterial({color: 0xdfe8f2, roughness: 0.95});
+  [[-190, -230, 120, 95], [30, -260, 150, 120], [200, -210, 110, 80], [-240, -60, 100, 66], [240, -40, 105, 72]]
+    .forEach(([x, z, r, h]) => {
+      const p = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), peakMat);
+      p.position.set(x, h / 2 - 6, z); p.rotation.y = rnd() * 3; scene.add(p);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.42, h * 0.42, 7), snowMat);
+      cap.position.set(x, h - 6 - h * 0.21 + 1, z); cap.rotation.y = p.rotation.y; scene.add(cap);
+    });
+}
+// rocks
+const rockMat = new THREE.MeshStandardMaterial({color: 0x6d7278, roughness: 0.9, metalness: 0.05});
+const ROCKS = [[-14, -14, 2.2], [16, -8, 1.6], [-9, 22, 1.9], [12, 34, 2.6], [-20, 40, 1.5], [22, 12, 1.3], [-26, -30, 3.0], [9, -26, 1.8]];
+for (const [x, z, s] of ROCKS) {
+  const r = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rockMat);
+  r.position.set(x, groundH(x, z) + s * 0.25, z);
+  r.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+  r.castShadow = r.receiveShadow = true; scene.add(r);
+}
+// pine trees with snow load
+const TREES = [];
+{
+  const trunkMat = new THREE.MeshStandardMaterial({color: 0x4a3826, roughness: 1});
+  const pineMat = new THREE.MeshStandardMaterial({color: 0x2c5a3c, roughness: 0.95});
+  const capMat = new THREE.MeshStandardMaterial({color: 0xe8eef5, roughness: 0.95});
+  const spots = [];
+  for (let i = 0; i < 34; i++) {
+    const x = -46 + rnd() * 92, z = 34 + rnd() * 40;
+    if (Math.abs(x) < 9 && z < 52) continue;         // keep the L16 clearing open
+    if (Math.hypot(x + 13.1, z - 40.4) < 5.0) continue; // keep the S15-S17 group cluster clear
+    spots.push([x, z, 0.8 + rnd() * 0.7]);
+  }
+  spots.push([-13, 46, 1.1], [8, 50, 1.0], [-19, 38, 0.9], [14, 42, 1.15], [-7, 56, 1.2], [5.5, 36.5, 0.95]); // ledge anchor tree at (3,34.5)
+  for (const [x, z, s] of spots) {
+    const g = new THREE.Group(); const gy = groundH(x, z);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * s, 0.2 * s, 1.6 * s, 6), trunkMat);
+    trunk.position.y = 0.8 * s; trunk.castShadow = true; g.add(trunk);
+    for (let k = 0; k < 3; k++) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry((2.0 - k * 0.5) * s, 2.2 * s, 8), pineMat);
+      cone.position.y = (1.7 + k * 1.25) * s; cone.castShadow = true; g.add(cone);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry((2.0 - k * 0.5) * s * 0.82, 0.8 * s, 8), capMat);
+      cap.position.y = (2.35 + k * 1.25) * s; g.add(cap);
+    }
+    g.position.set(x, gy - 0.1, z); scene.add(g);
+    TREES.push({x, z, r: 0.35 * s});
+  }
+}
+// buried cabin corner (background, left-back)
+{
+  const wood = new THREE.MeshStandardMaterial({color: 0x6e4f30, roughness: 0.9});
+  const cabin = new THREE.Group();
+  const wall1 = new THREE.Mesh(new THREE.BoxGeometry(7, 2.6, 0.3), wood); wall1.position.set(0, 0.4, 0);
+  const wall2 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.6, 6), wood); wall2.position.set(-3.4, 0.4, 2.8);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.25, 6.6),
+    new THREE.MeshStandardMaterial({color: 0xe9eef4, roughness: 0.95}));
+  roof.position.set(-0.2, 1.9, 2.6); roof.rotation.z = 0.1;
+  cabin.add(wall1, wall2, roof);
+  cabin.position.set(-26, groundH(-26, -22) - 0.9, -22); cabin.rotation.y = 0.5;
+  cabin.traverse(o => { o.castShadow = true; });
+  scene.add(cabin);
+}
+
+// ---------- youngman face texture (L1 identity, kit values) ----------
+function faceTexture(closed) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fdf9f6'; g.fillRect(0, 0, 1024, 512);
+  // hair: top band with side-parting notch at u=-0.30 of face centre
+  g.fillStyle = '#2a1f1a';
+  g.beginPath();
+  g.moveTo(0, 0); g.lineTo(1024, 0); g.lineTo(1024, 150);
+  g.bezierCurveTo(820, 196, 700, 150, 596, 168);        // hairline right of notch
+  g.lineTo(560, 120);                                    // notch dip (parting)
+  g.bezierCurveTo(430, 150, 240, 190, 0, 150);
+  g.closePath(); g.fill();
+  g.fillRect(0, 0, 90, 300); g.fillRect(934, 0, 90, 300); // side hair over ears zone
+  const fx = 512, fy = 300;                              // face centre (front = u 0.5)
+  // cheek tint
+  for (const s of [-1, 1]) {
+    const gr = g.createRadialGradient(fx + s * 118, fy + 42, 4, fx + s * 118, fy + 42, 52);
+    gr.addColorStop(0, 'rgba(238,128,110,0.30)'); gr.addColorStop(1, 'rgba(238,128,110,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(fx + s * 118, fy + 42, 52, 0, 7); g.fill();
+  }
+  // wedge brows
+  g.fillStyle = '#2a1f1a';
+  for (const s of [-1, 1]) {
+    g.save(); g.translate(fx + s * 62, fy - 62); g.rotate(s * -0.10);
+    g.fillRect(-34, -8, 68, 15); g.restore();
+  }
+  // eyes: dots + catchlights (or closed lines for the victim)
+  for (const s of [-1, 1]) {
+    if (closed) {
+      g.strokeStyle = '#2a1f1a'; g.lineWidth = 7;
+      g.beginPath(); g.moveTo(fx + s * 62 - 24, fy - 8); g.lineTo(fx + s * 62 + 24, fy - 8); g.stroke();
+    } else {
+      g.fillStyle = '#241726';
+      g.beginPath(); g.arc(fx + s * 62, fy - 10, 15, 0, 7); g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath(); g.arc(fx + s * 62 + 5, fy - 16, 5, 0, 7); g.fill();
+    }
+  }
+  // line mouth (NO nose — kit rule)
+  g.strokeStyle = '#8a4a3a'; g.lineWidth = 8; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(fx - 30, fy + 78); g.lineTo(fx + 30, fy + 78); g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+const MAT = {
+  pants: new THREE.MeshStandardMaterial({color: 0x27324a, roughness: 0.9}),
+  boot: new THREE.MeshStandardMaterial({color: 0x1c1c20, roughness: 0.85}),
+  glove: new THREE.MeshStandardMaterial({color: 0x2a2d33, roughness: 0.9}),
+  skin: new THREE.MeshStandardMaterial({color: 0xf3ddc4, roughness: 0.7}),
+};
+function capsule(r, len, mat) {
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), mat);
+  m.castShadow = true; return m;
+}
+// Jointed figure: root(group at ground) -> hips -> torso -> head; arms/legs pivots.
+function buildFigure({jacket, accent, closed = false}) {
+  const jm = new THREE.MeshStandardMaterial({color: jacket, roughness: 0.82});
+  const am = new THREE.MeshStandardMaterial({color: accent, roughness: 0.85});
+  const root = new THREE.Group();
+  const hips = new THREE.Group(); hips.position.y = 0.98; root.add(hips);
+  const pelvis = capsule(0.155, 0.10, MAT.pants); pelvis.rotation.z = Math.PI / 2; hips.add(pelvis);
+  const torso = new THREE.Group(); torso.position.y = 0.06; hips.add(torso);
+  const chest = capsule(0.185, 0.34, jm); chest.position.y = 0.30; torso.add(chest);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.07, 0.30), am);
+  stripe.position.y = 0.34; torso.add(stripe);
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.42, 0.16), am);
+  pack.position.set(0, 0.32, -0.24); pack.castShadow = true; torso.add(pack);
+  const neck = new THREE.Group(); neck.position.y = 0.58; torso.add(neck);
+  const head = new THREE.Group(); head.position.y = 0.10; neck.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.225, 28, 22),
+    new THREE.MeshStandardMaterial({map: faceTexture(closed), roughness: 0.62}));
+  skull.scale.set(0.94, 1.0, 0.98); skull.castShadow = true;
+  skull.rotation.y = -Math.PI / 2; // sphere u=0.5 faces +x; -90 deg turns it to +z (forward)
+  head.add(skull);
+  const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.028, 12),
+    new THREE.MeshBasicMaterial({color: 0x5a2e22}));
+  mouth.position.set(0, -0.055, 0.222); mouth.scale.set(1.15, 0.25, 1); head.add(mouth);
+  function arm(side) { // side: -1 left, +1 right
+    const sh = new THREE.Group(); sh.position.set(side * 0.235, 0.50, 0); torso.add(sh);
+    const up = capsule(0.062, 0.22, jm); up.position.y = -0.16; sh.add(up);
+    const el = new THREE.Group(); el.position.y = -0.32; sh.add(el);
+    const fo = capsule(0.052, 0.22, jm); fo.position.y = -0.15; el.add(fo);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), MAT.glove);
+    hand.position.y = -0.34; hand.castShadow = true; el.add(hand);
+    return {sh, el, hand, upLen: 0.32, foLen: 0.34};
+  }
+  function leg(side) {
+    const hip = new THREE.Group(); hip.position.set(side * 0.105, -0.02, 0); hips.add(hip);
+    const th = capsule(0.082, 0.26, MAT.pants); th.position.y = -0.20; hip.add(th);
+    const kn = new THREE.Group(); kn.position.y = -0.42; hip.add(kn);
+    const sn = capsule(0.062, 0.24, MAT.pants); sn.position.y = -0.18; kn.add(sn);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.26), MAT.boot);
+    foot.position.set(0, -0.40, 0.05); foot.castShadow = true; kn.add(foot);
+    return {hip, kn, foot, thLen: 0.42, snLen: 0.44};
+  }
+  const rig = {root, hips, torso, neck, head, mouth,
+    armL: arm(-1), armR: arm(1), legL: leg(-1), legR: leg(1),
+    closed, _v: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]};
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return rig;
+}
+// two-bone IK: aim arm so hand lands on target (world). Elbow hint: down+back.
+const _S = new THREE.Vector3(), _T = new THREE.Vector3(), _D = new THREE.Vector3(),
+      _E = new THREE.Vector3(), _P = new THREE.Vector3(), _Q = new THREE.Quaternion(),
+      _DOWN = new THREE.Vector3(0, -1, 0), _M = new THREE.Matrix4();
+function aimLimb(pivot, mid, a, b, targetWorld, bendHint) {
+  pivot.getWorldPosition(_S);
+  _T.copy(targetWorld);
+  _D.subVectors(_T, _S);
+  let d = _D.length();
+  const maxD = a + b - 0.005;
+  if (d > maxD) { _D.multiplyScalar(maxD / d); d = maxD; _T.copy(_S).add(_D); }
+  if (d < 0.05) { _D.set(0, -1, 0); d = 0.05; }
+  _D.normalize();
+  const x = (a * a - b * b + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(a * a - x * x, 0.0001));
+  _P.copy(bendHint).addScaledVector(_D, -bendHint.dot(_D)).normalize();
+  if (_P.lengthSq() < 0.1) _P.set(0, 0, -1);
+  _E.copy(_S).addScaledVector(_D, x).addScaledVector(_P, h);
+  // pivot local quaternion = parentWorldQuat^-1 * q1 (world aim of upper limb);
+  // mid local = q1^-1 * q2 (its parent IS the pivot, world aim q2).
+  pivot.parent.getWorldQuaternion(_Q);
+  const parentInvQ = _Q.clone().invert();
+  const dirE = _E.clone().sub(_S).normalize();
+  const q1 = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dirE);
+  pivot.quaternion.copy(parentInvQ).multiply(q1);
+  const dirT = _T.clone().sub(_E).normalize();
+  const q2 = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dirT);
+  mid.quaternion.copy(q1.clone().invert()).multiply(q2);
+}
+function solveArm(rig, side, target) {
+  const a = side < 0 ? rig.armL : rig.armR;
+  const back = new THREE.Vector3(0, -0.55, -0.85).applyQuaternion(rig.torso.getWorldQuaternion(_Q));
+  aimLimb(a.sh, a.el, a.upLen, a.foLen, target, back);
+}
+function handWorld(rig, side, out) {
+  const a = side < 0 ? rig.armL : rig.armR;
+  return a.hand.getWorldPosition(out);
+}
+// parametric leg pose (angles in rad): thigh pitch, knee bend
+function poseLegsWalk(rig, ph, amp = 0.5, lift = 0.5) {
+  const s1 = Math.sin(ph), s2 = Math.sin(ph + Math.PI);
+  rig.legL.hip.rotation.x = -s1 * amp;
+  rig.legR.hip.rotation.x = -s2 * amp;
+  rig.legL.kn.rotation.x = Math.max(0, -s1) * lift + 0.06;
+  rig.legR.kn.rotation.x = Math.max(0, -s2) * lift + 0.06;
+}
+function poseLegsStand(rig, spread = 0.06, bend = 0.05) {
+  rig.legL.hip.rotation.set(-bend, 0, spread);
+  rig.legR.hip.rotation.set(-bend, 0, -spread);
+  rig.legL.kn.rotation.x = bend * 1.4; rig.legR.kn.rotation.x = bend * 1.4;
+}
+// solve root height so the lower foot rests SINK m into the snow at its own xz
+const SINK = 0.07;
+const _F1 = new THREE.Vector3(), _F2 = new THREE.Vector3();
+function solveRootY(rig) {
+  rig.root.updateMatrixWorld(true);
+  rig.legL.foot.getWorldPosition(_F1);
+  rig.legR.foot.getWorldPosition(_F2);
+  const g1 = groundH(_F1.x, _F1.z) - SINK + 0.035, g2 = groundH(_F2.x, _F2.z) - SINK + 0.035;
+  const d1 = g1 - _F1.y, d2 = g2 - _F2.y;
+  rig.root.position.y += Math.min(d1, d2); // support foot = the lower one
+  rig.root.updateMatrixWorld(true);
+}
+function footPen(rig) { // returns [maxPenetration, maxFloat] vs snow surface (foot centre ref)
+  rig.legL.foot.getWorldPosition(_F1);
+  rig.legR.foot.getWorldPosition(_F2);
+  const e1 = (groundH(_F1.x, _F1.z) - SINK + 0.035) - _F1.y;
+  const e2 = (groundH(_F2.x, _F2.z) - SINK + 0.035) - _F2.y;
+  return [Math.max(-e1, -e2, 0), Math.max(e1, e2, 0), Math.max(Math.min(e1, e2), 0)];
+}
+
+// ---------- props ----------
+function cyl(r, len, mat) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+  m.castShadow = true; return m;
+}
+const steelMat = new THREE.MeshStandardMaterial({color: 0xb9c1c9, roughness: 0.35, metalness: 0.8});
+const orangeMat = new THREE.MeshStandardMaterial({color: 0xd8542a, roughness: 0.7});
+function makePole() {
+  const g = new THREE.Group();
+  const shaft = cyl(0.021, 2.3, steelMat); g.add(shaft);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.16, 8), steelMat);
+  tip.position.y = -1.2; tip.rotation.x = Math.PI; g.add(tip);
+  scene.add(g); return g;
+}
+function makeShovel() {
+  const g = new THREE.Group();
+  const handle = cyl(0.024, 1.25, new THREE.MeshStandardMaterial({color: 0x8a6a42, roughness: 0.9}));
+  g.add(handle);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.04), steelMat);
+  blade.position.y = -0.78; g.add(blade);
+  scene.add(g); return g;
+}
+function placeThroughHands(tool, rig, hrLocalY) {
+  // axis through both hands (R = lower grip); tool origin sits so the R hand
+  // lands at local Y = hrLocalY on the tool shaft.
+  const hl = handWorld(rig, -1, new THREE.Vector3());
+  const hr = handWorld(rig, 1, new THREE.Vector3());
+  const axis = hl.clone().sub(hr); const len = axis.length(); axis.normalize();
+  tool.position.copy(hr).addScaledVector(axis, -hrLocalY);
+  tool.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+  tool.userData.axis = {a: hr.clone(), b: hl.clone()};
+  return {hl, hr, axis, len};
+}
+// stretcher + victim
+const stretcher = new THREE.Group();
+{
+  const poleGeo = new THREE.CylinderGeometry(0.03, 0.03, 2.5, 8);
+  for (const s of [-1, 1]) {
+    const p = new THREE.Mesh(poleGeo, orangeMat);
+    p.rotation.z = Math.PI / 2; p.position.set(0, 0, s * 0.31); p.castShadow = true; stretcher.add(p);
+  }
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.07, 0.58),
+    new THREE.MeshStandardMaterial({color: 0x37424e, roughness: 0.9}));
+  bed.position.y = -0.03; stretcher.add(bed);
+  for (const sx of [-0.6, 0.1, 0.7]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.03, 0.64),
+      new THREE.MeshStandardMaterial({color: 0x14161a, roughness: 0.9}));
+    strap.position.set(sx, 0.03, 0); stretcher.add(strap);
+  }
+  scene.add(stretcher);
+}
+const victim = buildFigure({jacket: 0x2a7f8c, accent: 0x123c44, closed: true});
+victim.root.rotation.x = 0; // will be laid flat when on stretcher
+const victimHand = new THREE.Group(); // the hand that emerges at the find
+{
+  const armM = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.16, 4, 8),
+    new THREE.MeshStandardMaterial({color: 0x2a7f8c, roughness: 0.85}));
+  armM.position.y = 0.13; victimHand.add(armM);
+  const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8),
+    new THREE.MeshStandardMaterial({color: 0xc22f1d, roughness: 0.9}));
+  mitt.position.y = 0.33; mitt.scale.set(1.15, 1.35, 1.15); victimHand.add(mitt);
+  for (let i = 0; i < 4; i++) {
+    const fg = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), MAT.glove);
+    fg.position.set(-0.045 + i * 0.03, 0.45, 0.02); victimHand.add(fg);
+  }
+  victimHand.position.set(-1.2, groundH(-1.2, -3.5) - 0.5, -3.5);
+  victimHand.rotation.set(-0.35, 0, 0.55);
+  scene.add(victimHand);
+}
+// snow mound over the buried skier (shrinks as they dig)
+const mound = new THREE.Mesh(new THREE.SphereGeometry(1.15, 18, 12),
+  new THREE.MeshStandardMaterial({color: 0xe9eef4, roughness: 0.95}));
+mound.scale.set(1.05, 0.3, 0.95);
+mound.position.set(-1.2, groundH(-1.2, -3.5) - 0.06, -3.5);
+mound.castShadow = mound.receiveShadow = true; scene.add(mound);
+// beacon: buried unit glow at pit + leader's receiver
+function glowSprite(color, scale) {
+  const t = canvasTex(128, (g, s) => {
+    const gr = g.createRadialGradient(s/2, s/2, 2, s/2, s/2, s/2);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, color);
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true, depthWrite: false}));
+  sp.scale.set(scale, scale, 1); return sp;
+}
+const beaconGlow = glowSprite('rgba(255,60,40,0.85)', 0.55);
+beaconGlow.position.set(-1.2, groundH(-1.2, -3.5) + 0.30, -3.5); scene.add(beaconGlow);
+const receiver = new THREE.Group();
+{
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.05),
+    new THREE.MeshStandardMaterial({color: 0x22262c, roughness: 0.6}));
+  receiver.add(box);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8),
+    new THREE.MeshBasicMaterial({color: 0xff3524}));
+  lamp.position.set(0, 0.07, 0.035); receiver.add(lamp);
+  receiver.userData.lamp = lamp; scene.add(receiver);
+}
+// rope (two segments, updated per frame)
+const ropeMat = new THREE.MeshStandardMaterial({color: 0xd8542a, roughness: 0.8});
+const ropeSeg1 = cyl(0.022, 1, ropeMat), ropeSeg2 = cyl(0.022, 1, ropeMat);
+scene.add(ropeSeg1, ropeSeg2);
+function setRope(seg, a, b) {
+  const d = b.clone().sub(a); const len = d.length();
+  seg.position.copy(a).addScaledVector(d, 0.5);
+  seg.scale.set(1, len, 1);
+  seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+}
+// avalanche: billowing front of soft spheres + dust
+const AVA = new THREE.Group();
+const avaBalls = [];
+{
+  const m1 = new THREE.MeshStandardMaterial({color: 0xf2f5f9, roughness: 1});
+  for (let i = 0; i < 13; i++) {
+    const r = 2.6 + ((i * 37) % 10) * 0.45;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), m1);
+    b.position.set(((i * 53) % 17) - 8, ((i * 29) % 5) * 0.8, ((i * 41) % 9) - 4);
+    b.castShadow = true; AVA.add(b); avaBalls.push(b);
+  }
+  for (let i = 0; i < 7; i++) {
+    const sp = glowSprite('rgba(240,246,252,0.55)', 9 + (i % 3) * 3);
+    sp.position.set(((i * 61) % 19) - 9, 2.5 + (i % 3), ((i * 31) % 11) - 5);
+    AVA.add(sp);
+  }
+  AVA.visible = false; scene.add(AVA);
+}
+// crack slab + crack line on the source slope (L14)
+const slab = new THREE.Mesh(new THREE.BoxGeometry(19, 1.1, 7.5),
+  new THREE.MeshStandardMaterial({color: 0xeef2f8, roughness: 0.97}));
+slab.position.set(30, groundH(30, -66) + 0.4, -66); slab.rotation.x = 0.42; slab.visible = false;
+scene.add(slab);
+const crackLine = new THREE.Group();
+{
+  const cm = new THREE.MeshBasicMaterial({color: 0x3a4a5e});
+  let x = 21;
+  for (let i = 0; i < 9; i++) {
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.1, 0.3), cm);
+    seg.position.set(x, groundH(x, -63 + (i % 2) * 1.4) + 0.75, -63 + (i % 2) * 1.4);
+    seg.rotation.y = (i % 2 ? 0.5 : -0.4); crackLine.add(seg); x += 2.1;
+  }
+  crackLine.visible = false; scene.add(crackLine);
+}
+// particles: dig spray + run powder (deterministic by frame)
+function makePoints(n, size) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+    color: 0xffffff, size, transparent: true, opacity: 0.9, depthWrite: false}));
+  pts.frustumCulled = false; scene.add(pts); return pts;
+}
+const digSpray = makePoints(220, 0.13), runPowder = makePoints(180, 0.16);
+function hash1(i, k) { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); }
+function spray(pts, f, origin, strength, spread, up) {
+  const pos = pts.geometry.attributes.position; const n = pos.count;
+  for (let i = 0; i < n; i++) {
+    const life = ((f * 1.31 + i * 7.77) % 26) / 26;
+    const a = hash1(i, 1) * Math.PI * 2, r = hash1(i, 2) * spread;
+    const vx = Math.cos(a) * r * strength, vz = Math.sin(a) * r * strength;
+    const vy = up * (0.55 + hash1(i, 3) * 0.8);
+    pos.setXYZ(i, origin.x + vx * life, origin.y + vy * life - 2.6 * life * life, origin.z + vz * life);
+  }
+  pos.needsUpdate = true;
+}
+
+// ---------- cast ----------
+const CREW = [
+  buildFigure({jacket: 0xc22f1d, accent: 0x5f130b}), // 0 LEADER (red)
+  buildFigure({jacket: 0xe07b24, accent: 0x6e3a10}), // 1 R1 (orange)
+  buildFigure({jacket: 0xd9a916, accent: 0x6e5410}), // 2 DIGGER (yellow)
+  buildFigure({jacket: 0x2456c8, accent: 0x122c5f}), // 3 ROPE (blue)
+];
+CREW.forEach(r => scene.add(r.root));
+CREW.forEach((r, i) => { r._pole = makePole(); r._pole.visible = false; r._off = i * 7; });
+const shovels = CREW.map(() => { const s = makeShovel(); s.visible = false; return s; });
+victim.root.visible = false; scene.add(victim.root);
+const pitDisc = new THREE.Mesh(new THREE.CircleGeometry(0.8, 20),
+  new THREE.MeshStandardMaterial({color: 0x8ea6c0, roughness: 1}));
+pitDisc.rotation.x = -Math.PI / 2;
+pitDisc.position.set(-1.2, groundH(-1.2, -3.5) + 0.03, -3.5);
+pitDisc.visible = false; scene.add(pitDisc);
+
+const PIT = new THREE.Vector3(-1.2, 0, -3.5);
+const ANCHOR = new THREE.Vector3(5.5, groundH(5.5, 36.5) + 3.2, 36.5);
+const ss = u => { u = Math.min(Math.max(u, 0), 1); return u * u * u * (u * (u * 6 - 15) + 10); };
+const lerp = (a, b, u) => a + (b - a) * u;
+const yawTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
+// staging: per shot, per char {p0,p1,act,face:[x,z] or yaw}
+const LINE_X = [-2.25, 2.25, -6.75, 6.75]; // leader, digger... reordered below by char idx
+// char idx: 0 LEADER x=-2.25, 1 R1 x=6.75, 2 DIGGER x=2.25, 3 ROPE x=-6.75
+const CX = [-1.55, 4.6, 1.55, -4.6];
+function lineStage(z0, z1, act) {
+  return CREW.map((_, i) => ({p0: [CX[i], z0], p1: [CX[i], z1], act, face: null}));
+}
+const STAGE = [
+  lineStage(-7, -5.6, 'probe'),                                    // S1
+  lineStage(-5.4, -4.6, 'probe'),                                  // S2 (bg)
+  lineStage(-5.0, -4.2, 'probe'),                                  // S3 count
+  lineStage(-4.2, -3.2, 'probeWalk'),                              // S4
+  [ {p0: [-2.25, -3.4], p1: [-2.25, -3.3], act: 'point', face: null},
+    {p0: [6.75, -3.6], p1: [6.75, -3.3], act: 'probe', face: null},
+    {p0: [2.25, -3.6], p1: [2.25, -3.3], act: 'probe', face: null},
+    {p0: [-6.75, -3.6], p1: [-6.75, -3.3], act: 'probe', face: null} ], // S5
+  [ {p0: [-2.25, -3.3], p1: [-2.25, -3.25], act: 'beacon', face: null},
+    {p0: [6.75, -3.3], p1: [6.75, -3.1], act: 'probe', face: null},
+    {p0: [2.25, -3.3], p1: [2.25, -3.1], act: 'probe', face: null},
+    {p0: [-6.75, -3.3], p1: [-6.75, -3.1], act: 'probe', face: null} ], // S6
+  [ {p0: [-2.25, -4.0], p1: [-2.25, -4.05], act: 'strike', face: null},
+    {p0: [6.75, -3.1], p1: [6.6, -3.0], act: 'watch', face: [-1.2, -3.5]},
+    {p0: [2.25, -3.1], p1: [2.1, -3.0], act: 'watch', face: [-1.2, -3.5]},
+    {p0: [-6.75, -3.1], p1: [-6.6, -3.0], act: 'watch', face: [-1.2, -3.5]} ], // S7
+  [ {p0: [-2.4, -2.6], p1: [-2.5, -2.5], act: 'kneel', face: [-1.2, -3.5]},
+    {p0: [5.2, -3.0], p1: [1.6, -2.2], act: 'walkTo', face: [-1.2, -3.5]},
+    {p0: [2.25, -3.0], p1: [0.1, -2.75], act: 'kneelDig', face: [-1.2, -3.5]},
+    {p0: [-5.4, -3.0], p1: [-3.4, -2.4], act: 'walkTo', face: [-1.2, -3.5]} ], // S8
+  [ {p0: [-3.1, -2.3], p1: [-3.1, -2.3], act: 'dig', face: [-1.2, -3.5]},
+    {p0: [0.6, -2.2], p1: [0.6, -2.2], act: 'dig', face: [-1.2, -3.5]},
+    {p0: [-2.9, -4.9], p1: [-2.9, -4.9], act: 'dig', face: [-1.2, -3.5]},
+    {p0: [0.7, -4.8], p1: [0.7, -4.8], act: 'dig', face: [-1.2, -3.5]} ], // S9
+  [ {p0: [-2.2, -2.9], p1: [-2.2, -2.9], act: 'kneelReach', face: [-1.2, -3.5]},
+    {p0: [0.7, -4.5], p1: [0.7, -4.5], act: 'kneel', face: [-1.2, -3.5]},
+    {p0: [-2.15, -4.35], p1: [-2.15, -4.35], act: 'kneelReach', face: [-1.2, -3.5]},
+    {p0: [0.9, -2.7], p1: [0.9, -2.7], act: 'kneel', face: [-1.2, -3.5]} ], // S10
+  [ {p0: [0.9, -4.72], p1: [0.95, -2.52], act: 'carryWalk', face: null},
+    {p0: [0.9, -2.08], p1: [0.95, 0.12], act: 'carryWalk', face: null},
+    {p0: [-1.2, -3.2], p1: [-1.2, -1.0], act: 'walkTo', face: null},
+    {p0: [3.0, -3.2], p1: [3.0, -1.0], act: 'walkTo', face: null} ], // S11 (leader rear carrier, R1 front carrier)
+  [ {p0: [-0.62, 15.75], p1: [-0.62, 17.55], act: 'climbHold', face: null},
+    {p0: [0.62, 15.75], p1: [0.62, 17.55], act: 'climbHold', face: null},
+    {p0: [0.62, 15.25], p1: [0.62, 17.05], act: 'climbHold', face: null},
+    {p0: [3.7, 30.3], p1: [3.7, 30.3], act: 'belay', face: [0, 18]} ], // S12
+  [ {p0: [-0.62, 17.4], p1: [-0.62, 20.9], act: 'climbHold', face: null},
+    {p0: [0.62, 17.4], p1: [0.62, 20.9], act: 'climbHold', face: null},
+    {p0: [-0.62, 16.9], p1: [-0.62, 20.4], act: 'climbHold', face: null},
+    {p0: [3.45, 30.3], p1: [3.45, 30.3], act: 'haul', face: [0, 20]} ], // S13
+  [ {p0: [-0.62, 20.35], p1: [-0.62, 22.85], act: 'climbHold', face: null},
+    {p0: [0.62, 20.35], p1: [0.62, 22.85], act: 'climbHold', face: null},
+    {p0: [0.62, 19.9], p1: [0.62, 22.4], act: 'climbHold', face: null},
+    {p0: [2.9, 30.3], p1: [2.9, 30.3], act: 'haul', face: [0, 22]} ], // S14
+  [ {p0: [-0.91, 27.37], p1: [-14.01, 41.37], act: 'carryRun', face: null},
+    {p0: [0.91, 25.43], p1: [-12.19, 39.43], act: 'carryRun', face: null},
+    {p0: [1.6, 27.9], p1: [-11.5, 41.9], act: 'run', face: null},
+    {p0: [-1.6, 24.9], p1: [-14.7, 38.9], act: 'run', face: null} ], // S15 chase (leader front carrier)
+  [ {p0: [-14.0, 41.4], p1: [-14.0, 41.4], act: 'stand', face: null},
+    {p0: [-12.2, 39.4], p1: [-12.2, 39.4], act: 'stand', face: null},
+    {p0: [-11.5, 41.9], p1: [-11.5, 41.9], act: 'stand', face: null},
+    {p0: [-14.7, 38.9], p1: [-14.7, 38.9], act: 'stand', face: null} ], // S16 count at trees
+  [ {p0: [-13.2, 40.6], p1: [-13.5, 40.2], act: 'lookUp', face: null},
+    {p0: [-12.2, 39.4], p1: [-12.2, 39.4], act: 'stand', face: null},
+    {p0: [-11.5, 41.9], p1: [-11.5, 41.9], act: 'stand', face: null},
+    {p0: [-14.7, 38.9], p1: [-14.7, 38.9], act: 'stand', face: null} ], // S17
+];
+// stretcher path per shot: {p0:[x,z], p1:[x,z], mode}
+const STR = [
+  null, null, null, null, null, null, null, null, null, null,
+  {p0: [0.9, -3.4], p1: [1.0, -1.2], mode: 'carry'},          // S11
+  {p0: [0, 15.5], p1: [0, 17.3], mode: 'face'},               // S12
+  {p0: [0, 17.3], p1: [0, 20.8], mode: 'face'},               // S13
+  {p0: [0, 20.8], p1: [0, 23.3], mode: 'face'},               // S14
+  {p0: [0, 26.4], p1: [-13.1, 40.4], mode: 'run'},            // S15
+  {p0: [-13.1, 40.4], p1: [-13.1, 40.4], mode: 'ground'},     // S16
+  {p0: [-13.1, 40.4], p1: [-13.1, 40.4], mode: 'ground'},     // S17
+];
+const CAMS = [
+  {p0: [10, 3.4, 17], p1: [8.4, 3.1, 14], l0: [0, 1.7, -3], l1: [0, 1.7, -3.4]},
+  {p0: [3.4, 2.0, 3.6], p1: [2.7, 1.8, 2.6], l0: [-1.2, 0.5, -3.5], l1: [-1.2, 0.45, -3.5]},
+  {p0: [0, 3.4, 14.5], p1: [0, 3.1, 13.2], l0: [0, 1.7, -3.4], l1: [0, 1.7, -3.6]},
+  {p0: [12.5, 2.9, 7], p1: [11.5, 2.7, -1], l0: [0, 1.6, -3.4], l1: [0, 1.6, -3.2]},
+  {p0: [-5.2, 2.2, 3.4], p1: [-4.8, 2.1, 2.6], l0: [-2.25, 1.75, -3.4], l1: [-2.25, 1.75, -3.35]},
+  {p0: [-3.9, 1.9, 1.4], p1: [-3.6, 1.85, 0.9], l0: [-2.3, 1.35, -3.2], l1: [-2.3, 1.35, -3.2]},
+  {p0: [-4.3, 1.5, 0.6], p1: [-4.0, 1.45, 0.1], l0: [-1.7, 0.5, -3.9], l1: [-1.7, 0.5, -3.9]},
+  {p0: [4.4, 2.1, 1.8], p1: [3.9, 1.9, 1.0], l0: [1.4, 1.5, -2.9], l1: [0.4, 1.1, -2.9]},
+  {p0: [5.8, 3.0, 6.8], p1: [4.9, 2.7, 5.4], l0: [-1.2, 0.9, -3.5], l1: [-1.2, 0.9, -3.5]},
+  {p0: [1.6, 1.9, 1.6], p1: [1.2, 1.8, 1.0], l0: [-1.2, 0.55, -3.5], l1: [-1.2, 0.55, -3.5]},
+  {p0: [4.2, 2.4, 3.2], p1: [3.6, 2.3, 2.2], l0: [0.9, 1.0, -2.6], l1: [1.0, 1.1, -1.6]},
+  {p0: [10.5, 3.6, 27], p1: [9.6, 3.4, 25], l0: [0, 2.2, 19], l1: [0, 2.6, 20]},
+  {p0: [7.8, 2.9, 27.8], p1: [7.4, 2.8, 27.2], l0: [2.3, 1.5, 30.2], l1: [2.2, 1.5, 30.2]},
+  {p0: [13, 4.5, 36], p1: [12.4, 4.6, 34], l0: [12, 3.0, -8], l1: [16, 4.0, -26]},
+  {p0: [16, 4.5, 30], p1: [-4, 3.0, 47], l0: [27, 3.0, -26], l1: [-12, 1.7, 38]},
+  {p0: [-4.5, 2.6, 50], p1: [-5.2, 2.5, 49], l0: [-13.1, 1.8, 40.6], l1: [-13.1, 1.8, 40.6]},
+  {p0: [-15.4, 2.5, 47.5], p1: [-14.9, 2.4, 46.6], l0: [-12.9, 2.0, 40.4], l1: [-10, 5.0, 20]},
+];
+const SPEAKER = {5: 0, 8: 2, 13: 3}; // shot -> char idx
+
+// ---------- actions ----------
+const _tgt = new THREE.Vector3();
+function localTarget(rig, x, y, z) {
+  return rig.root.localToWorld(_tgt.set(x, y, z).clone());
+}
+function armParam(rig, side, shx, shy, shz, elx) {
+  const a = side < 0 ? rig.armL : rig.armR;
+  a.sh.rotation.set(shx, shy, shz); a.el.rotation.set(elx, 0, 0);
+}
+function resetPose(rig) {
+  rig.torso.rotation.set(0, 0, 0); rig.neck.rotation.set(0, 0, 0); rig.head.rotation.set(0, 0, 0);
+  rig.hips.position.y = 0.98; rig._kneel = false;
+  rig._targets = null; rig._tool = null;
+  armParam(rig, -1, -0.12, 0, 0.10, -0.25);
+  armParam(rig, 1, -0.12, 0, -0.10, -0.25);
+  poseLegsStand(rig);
+}
+function applyAction(rig, act, f, shot) {
+  const off = rig._off, T = {};
+  switch (act) {
+    case 'probe': {
+      const cyc = (f + off) % 26, lift = Math.pow(Math.max(Math.sin(cyc / 26 * Math.PI), 0), 1.5);
+      rig.torso.rotation.x = 0.14 + lift * 0.05;
+      rig.head.rotation.y = Math.sin(f * 0.021 + off) * 0.18;
+      poseLegsStand(rig, 0.09, 0.05);
+      T.R = localTarget(rig, 0.17, 0.92 + lift * 0.15, 0.46);
+      T.L = localTarget(rig, 0.10, 1.30 + lift * 0.11, 0.30);
+      rig._tool = 'pole'; break;
+    }
+    case 'probeWalk': {
+      const ph = f * 0.115 + off;
+      poseLegsWalk(rig, ph, 0.34, 0.4);
+      const cyc = (f + off) % 26, lift = Math.pow(Math.max(Math.sin(cyc / 26 * Math.PI), 0), 1.5);
+      rig.torso.rotation.x = 0.13;
+      T.R = localTarget(rig, 0.17, 0.92 + lift * 0.13, 0.46);
+      T.L = localTarget(rig, 0.10, 1.30 + lift * 0.10, 0.30);
+      rig._tool = 'pole'; break;
+    }
+    case 'strike': {
+      const cyc = (f + off) % 15, lift = Math.pow(Math.max(Math.sin(cyc / 15 * Math.PI), 0), 1.3);
+      rig.torso.rotation.x = 0.16 + lift * 0.10;
+      poseLegsStand(rig, 0.10, 0.07);
+      T.R = localTarget(rig, 0.17, 0.90 + lift * 0.20, 0.48);
+      T.L = localTarget(rig, 0.10, 1.32 + lift * 0.15, 0.32);
+      rig._tool = 'pole'; break;
+    }
+    case 'point': {
+      rig.torso.rotation.x = 0.05; rig.head.rotation.x = -0.18;
+      armParam(rig, 1, -2.35, 0, -0.25, -0.15); // right arm raised, pointing up-slope
+      T.L = localTarget(rig, -0.30, 0.92, 0.22);
+      rig._tool = 'poleL'; break;
+    }
+    case 'beacon': {
+      rig.torso.rotation.x = 0.16; rig.head.rotation.x = 0.42;
+      poseLegsStand(rig, 0.08, 0.05);
+      T.L = localTarget(rig, -0.10, 1.16, 0.31);
+      T.R = localTarget(rig, 0.10, 1.16, 0.31);
+      rig._tool = 'receiver'; break;
+    }
+    case 'watch': {
+      rig.head.rotation.x = 0.22;
+      poseLegsStand(rig, 0.07, 0.04);
+      break;
+    }
+    case 'walkTo': case 'walk': {
+      const ph = f * 0.16 + off;
+      poseLegsWalk(rig, ph, 0.5, 0.55);
+      rig.torso.rotation.x = 0.07;
+      armParam(rig, -1, Math.sin(ph) * 0.4 - 0.1, 0, 0.08, -0.3);
+      armParam(rig, 1, -Math.sin(ph) * 0.4 - 0.1, 0, -0.08, -0.3);
+      break;
+    }
+    case 'kneel': case 'kneelDig': case 'kneelReach': {
+      rig._kneel = true;
+      rig.hips.position.y = 0.55;
+      rig.legL.hip.rotation.set(-1.45, 0, 0.06); rig.legL.kn.rotation.x = 1.55;
+      rig.legR.hip.rotation.set(0.45, 0, -0.06); rig.legR.kn.rotation.x = 2.25;
+      const dig = act !== 'kneel';
+      const ph = f * 0.55 + off;
+      rig.torso.rotation.x = dig ? 0.52 + Math.sin(ph) * 0.13 : 0.44;
+      rig.head.rotation.x = 0.30;
+      const reach = act === 'kneelReach' ? 0.52 : 0.46;
+      const osc = dig ? Math.sin(ph) * 0.08 : Math.sin(f * 0.3 + off) * 0.03;
+      T.R = localTarget(rig, 0.24, 0.58 + osc, reach);
+      T.L = localTarget(rig, -0.24, 0.60 - osc, reach - 0.05);
+      break;
+    }
+    case 'dig': {
+      const ph = f * 0.34 + off, s = Math.sin(ph);
+      poseLegsStand(rig, 0.13, 0.10);
+      rig.torso.rotation.x = 0.30 + s * 0.20;
+      rig.head.rotation.x = 0.34;
+      T.R = localTarget(rig, 0.17, 0.92 - Math.max(s, 0) * 0.22, 0.40 + s * 0.10);
+      T.L = localTarget(rig, 0.03, 1.12 - Math.max(s, 0) * 0.16, 0.30 + s * 0.07);
+      rig._tool = 'shovel'; break;
+    }
+    case 'carryWalk': case 'carryRun': {
+      const run = act === 'carryRun';
+      const ph = f * (run ? 0.30 : 0.17) + off;
+      poseLegsWalk(rig, ph, run ? 0.8 : 0.68, run ? 0.75 : 1.0);
+      rig.torso.rotation.x = run ? 0.34 : 0.30;
+      rig.hips.position.y = 0.68;
+      rig._tool = 'carry'; break; // targets filled from stretcher handles
+    }
+    case 'climbHold': {
+      const ph = f * 0.10 + off;
+      poseLegsWalk(rig, ph, 0.55, 1.05);
+      rig.hips.position.y = 0.52;
+      rig.torso.rotation.x = 0.68;
+      rig.head.rotation.x = -0.35;
+      rig._tool = 'rail'; break; // near-hand target from stretcher rail
+    }
+    case 'belay': {
+      poseLegsStand(rig, 0.11, 0.06);
+      rig.torso.rotation.x = 0.10;
+      rig._tool = 'rope'; rig._haulAmt = 0; break;
+    }
+    case 'haul': {
+      const cyc = ((f + off) % 30) / 30, pull = Math.sin(cyc * Math.PI);
+      poseLegsStand(rig, 0.13, 0.09);
+      rig.torso.rotation.x = 0.06 + pull * 0.20;
+      rig.head.rotation.x = 0.15;
+      rig._tool = 'rope'; rig._haulAmt = cyc; break;
+    }
+    case 'run': {
+      const ph = f * 0.31 + off;
+      poseLegsWalk(rig, ph, 0.85, 0.8);
+      rig.torso.rotation.x = 0.17;
+      armParam(rig, -1, Math.sin(ph) * 0.55 - 0.1, 0, 0.10, -0.5);
+      armParam(rig, 1, -Math.sin(ph) * 0.55 - 0.1, 0, -0.10, -0.5);
+      break;
+    }
+    case 'stand': {
+      poseLegsStand(rig, 0.07, 0.03);
+      rig.torso.rotation.x = 0.02 + Math.sin(f * 0.045 + off) * 0.012; // breath
+      rig.head.rotation.y = Math.sin(f * 0.017 + off * 2) * 0.22;
+      break;
+    }
+    case 'lookUp': {
+      poseLegsStand(rig, 0.08, 0.04);
+      rig.head.rotation.x = -0.52;
+      rig.torso.rotation.x = -0.05;
+      break;
+    }
+  }
+  rig._targets = (T.L || T.R) ? T : rig._targets;
+  return T;
+}
+// ---------- per-frame update ----------
+const SHOTS = window.__SHOTS, TOTAL = window.__TOTAL, HITS = window.__HITS;
+let curShot = -1;
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3();
+function shotAt(f) {
+  for (let i = 0; i < SHOTS.length; i++)
+    if (f >= SHOTS[i].start_frame && f < SHOTS[i].end_frame) return i;
+  return SHOTS.length - 1;
+}
+function stretcherState(shot, u) {
+  const S = STR[shot]; if (!S) return null;
+  const x = lerp(S.p0[0], S.p1[0], ss(u)), z = lerp(S.p0[1], S.p1[1], ss(u));
+  return {x, z, mode: S.mode};
+}
+function updateScene(f) {
+  const shot = shotAt(f), S = SHOTS[shot];
+  const u = (f - S.start_frame) / Math.max(S.end_frame - S.start_frame - 1, 1);
+  const su = ss(u);
+  // camera
+  const C = CAMS[shot];
+  const cpx = lerp(C.p0[0], C.p1[0], su), cpz = lerp(C.p0[2], C.p1[2], su);
+  const clx = lerp(C.l0[0], C.l1[0], su), clz = lerp(C.l0[2], C.l1[2], su);
+  camera.position.set(cpx, groundH(cpx, cpz) + lerp(C.p0[1], C.p1[1], su), cpz);
+  if (shot === 14) { camera.position.x += Math.sin(f * 1.7) * 0.05; camera.position.y += Math.sin(f * 2.3) * 0.04; }
+  camera.lookAt(clx, groundH(clx, clz) + lerp(C.l0[1], C.l1[1], su), clz);
+  // stretcher first (carriers/rope depend on it)
+  const st = stretcherState(shot, u);
+  if (st) {
+    stretcher.visible = true;
+    let yaw = -Math.PI / 2, pitch = 0, tilt = 0;
+    if (st.mode === 'run') {
+      const S15 = STR[14];
+      yaw = Math.atan2(-(S15.p1[1] - S15.p0[1]), S15.p1[0] - S15.p0[0]);
+    } else if (st.mode === 'face') {
+      yaw = -Math.PI / 2;
+      tilt = Math.atan2(groundH(st.x, st.z + 1.18) - groundH(st.x, st.z - 1.18), 2.36) * 0.85;
+    }
+    else if (st.mode === 'ground') { yaw = 0.9; }
+    stretcher.rotation.order = 'YXZ';
+    stretcher.rotation.y = yaw; stretcher.rotation.x = pitch; stretcher.rotation.z = tilt;
+    const gy = groundH(st.x, st.z);
+    const y = st.mode === 'carry' || st.mode === 'run' ? gy + 0.97 : st.mode === 'face' ? gy + 0.72 : gy + 0.10;
+    stretcher.position.set(st.x, y, st.z);
+    stretcher.updateMatrixWorld(true);
+    // victim lying on it: whole figure tipped back, body axis along stretcher
+    victim.root.visible = true;
+    victim.root.rotation.order = 'YXZ';
+    victim.root.rotation.y = yaw + Math.PI / 2;
+    victim.root.rotation.x = -Math.PI / 2 + (st.mode === 'face' ? -tilt : 0);
+    victim.root.rotation.z = 0;
+    victim.root.position.copy(stretcher.localToWorld(_v1.set(1.04, 0.30, 0)));
+    victim.torso.rotation.set(0, 0, 0); victim.neck.rotation.set(0, 0, 0);
+    victim.head.rotation.set(0.12, 0, 0);
+    poseLegsStand(victim, 0.03, 0.0);
+    armParam(victim, -1, -0.10, 0, 0.13, -0.18);
+    armParam(victim, 1, -0.10, 0, -0.13, -0.18);
+    victim.root.updateMatrixWorld(true);
+  } else {
+    stretcher.visible = false; victim.root.visible = false;
+  }
+  // rope endpoints (shots 12-14)
+  let ropeA = null, ropeB = null;
+  if (shot >= 11 && shot <= 13 && st) {
+    ropeA = ANCHOR;
+    ropeB = stretcher.localToWorld(_v1.set(1.15, 0.10, 0));
+    setRope(ropeSeg1, ropeA, ropeB); ropeSeg1.visible = ropeSeg2.visible = false;
+    ropeSeg1.visible = true;
+  } else { ropeSeg1.visible = ropeSeg2.visible = false; }
+  // characters
+  for (let i = 0; i < 4; i++) {
+    const rig = CREW[i], stg = STAGE[shot][i];
+    const x = lerp(stg.p0[0], stg.p1[0], su), z = lerp(stg.p0[1], stg.p1[1], su);
+    let heading;
+    if (stg.face) heading = yawTo(x, z, stg.face[0], stg.face[1]);
+    else if (stg.act === 'carryRun' || stg.act === 'run') heading = yawTo(0, 0, -13.1, 14.4);
+    else if (stg.act === 'carryWalk' || stg.act === 'walkTo') heading = yawTo(stg.p0[0], stg.p0[1], stg.p1[0], stg.p1[1]);
+    else if (stg.act === 'climbHold') heading = 0;
+    else if (stg.act === 'belay' || stg.act === 'haul') heading = yawTo(x, z, 0, 20);
+    else heading = 0; // facing +z (camera side / down-slope advance)
+    if (stg.act === 'probe' || stg.act === 'probeWalk' || stg.act === 'strike') heading = 0;
+    rig.root.position.set(x, groundH(x, z), z);
+    rig.root.rotation.set(0, heading, 0);
+    resetPose(rig);
+    rig.root.updateMatrixWorld(true);
+    const T = applyAction(rig, stg.act, f, shot);
+    if (rig._kneel) { rig.root.position.y = groundH(x, z) - 0.03; }
+    else solveRootY(rig);
+    // tool-driven targets
+    if (rig._tool === 'carry' && st) {
+      // carrier at an end: front carrier (i=1 in S11, i=0 in S15) grips far handles
+      const endSign = (shot === 10) ? (i === 1 ? 1 : -1) : (i === 0 ? 1 : -1);
+      const hA = stretcher.localToWorld(_v2.set(endSign * 1.18, 0.02, -0.31).clone());
+      const hB = stretcher.localToWorld(_v3.set(endSign * 1.18, 0.02, 0.31).clone());
+      // assign each handle to the hand on the same side (stretcher yaw flips local z)
+      rig.armL.sh.getWorldPosition(_v4); rig.armR.sh.getWorldPosition(_v5);
+      const swap = _v4.distanceTo(hB) + _v5.distanceTo(hA) < _v4.distanceTo(hA) + _v5.distanceTo(hB);
+      const hL = swap ? hB : hA, hR = swap ? hA : hB;
+      solveArm(rig, -1, hL); solveArm(rig, 1, hR);
+      rig._gripPts = [hL, hR];
+    } else if (rig._tool === 'rail' && st) {
+      // grip the rail at the climber's OWN along-axis position, on his own side
+      const syaw = st.mode === 'run' ? Math.atan2(-(STR[14].p1[1] - STR[14].p0[1]), STR[14].p1[0] - STR[14].p0[0])
+                   : st.mode === 'ground' ? 0.9 : -Math.PI / 2;
+      const off = _v4.set(x - st.x, 0, z - st.z);
+      const dirv = _v5.set(Math.cos(syaw), 0, -Math.sin(syaw)); // stretcher local +x (length)
+      const perv = _v6.set(Math.sin(syaw), 0, Math.cos(syaw));  // stretcher local +z (width)
+      const along = Math.max(-1.1, Math.min(1.1, off.dot(dirv)));
+      const side = off.dot(perv) < 0 ? -1 : 1;
+      const rail = stretcher.localToWorld(_v2.set(along, 0.02, side * 0.31).clone());
+      solveArm(rig, side, rail);
+      rig._gripPts = [rail]; rig._gripSides = [side];
+      armParam(rig, -side, -0.3, 0, side * 0.1, -0.4);
+    } else if (rig._tool === 'rope' && ropeA && ropeB) {
+      const cyc = rig._haulAmt || 0;
+      // grip station = projection of the hauler's chest onto the rope, hands slide with the haul cycle
+      const P = _v4.set(x, rig.root.position.y + 1.25, z);
+      const AB = _v5.copy(ropeB).sub(ropeA);
+      const sStar = Math.max(0.05, Math.min(0.9, P.clone().sub(ropeA).dot(AB) / AB.lengthSq()));
+      const s1 = sStar + cyc * 0.10 / AB.length(), s2 = s1 + 0.22 / AB.length(); // hand gap/slide in metres
+      const p1 = ropeA.clone().lerp(ropeB, s1), p2 = ropeA.clone().lerp(ropeB, s2);
+      solveArm(rig, -1, p1); solveArm(rig, 1, p2);
+      rig._gripPts = [p1, p2];
+    } else {
+      rig._gripSides = [];
+      if (T.L) { solveArm(rig, -1, T.L); rig._gripSides.push(-1); }
+      if (T.R) { solveArm(rig, 1, T.R); rig._gripSides.push(1); }
+      rig._gripPts = [T.L, T.R].filter(Boolean);
+    }
+    // tools placed through hands
+    rig._pole.visible = rig._tool === 'pole' || rig._tool === 'poleL';
+    shovels[i].visible = rig._tool === 'shovel';
+    if (rig._pole.visible) {
+      if (rig._tool === 'poleL') { // planted beside leader, left hand only
+        const hl = handWorld(rig, -1, _v1);
+        rig._pole.position.copy(hl).add(_v2.set(0, -0.55, 0));
+        rig._pole.quaternion.identity();
+      } else placeThroughHands(rig._pole, rig, -0.20);
+    }
+    if (shovels[i].visible) placeThroughHands(shovels[i], rig, -0.30);
+    // talking viseme
+    const speaking = SPEAKER[shot + 1] === i;
+    rig.mouth.scale.set(1.15, speaking ? 0.55 + 0.45 * Math.sin(f * 1.7 + i) * Math.sin(f * 0.41) : 0.22, 1);
+    rig.root.updateMatrixWorld(true);
+  }
+  // receiver in leader's hands (shot 6)
+  if (shot === 5) {
+    receiver.visible = true;
+    const hl = handWorld(CREW[0], -1, _v1), hr = handWorld(CREW[0], 1, _v2);
+    receiver.position.copy(hl).lerp(hr, 0.5).add(_v3.set(0, 0.05, 0.02));
+    receiver.lookAt(camera.position);
+  } else receiver.visible = false;
+  // victim hand + mound + pit
+  const digU = shot === 9 ? u : 0;
+  if (shot < 8) { victimHand.visible = false; mound.visible = true; mound.scale.set(1.05, 0.3, 0.95); pitDisc.visible = false; }
+  else if (shot === 8) { victimHand.visible = false; mound.visible = true; mound.scale.set(1.05, 0.24, 0.95); pitDisc.visible = true; }
+  else if (shot === 9) {
+    mound.visible = true; mound.scale.set(1.25, lerp(0.30, 0.10, ss(u)), 1.1); pitDisc.visible = true;
+    victimHand.visible = true;
+    const rise = ss(Math.min(u * 1.6, 1));
+    victimHand.position.y = groundH(-1.2, -3.5) - 0.52 + rise * 0.45;
+    victimHand.rotation.z = 0.55 + Math.sin(f * 0.8) * 0.16 * rise;
+  } else { victimHand.visible = false; mound.visible = shot < 11; mound.scale.set(1.25, 0.07, 1.1); pitDisc.visible = shot < 11; }
+  // beacon blink (period shrinks as battery dies)
+  const period = [46, 46, 40, 30, 26, 15, 15, 15, 15, 15, 20, 24, 24, 24, 30, 40, 46][shot];
+  const on = (f % period) < period * 0.38;
+  beaconGlow.material.opacity = on ? 0.60 : 0.08;
+  beaconGlow.scale.setScalar(on ? 0.60 : 0.42);
+  // avalanche + slab + crack
+  const crackF = HITS.crack;
+  if (shot >= 13) {
+    crackLine.visible = f >= crackF;
+    slab.visible = f >= crackF;
+    if (f >= crackF) {
+      const cp = Math.min((f - crackF) / 24, 1);
+      slab.position.y = groundH(30, -66) + 0.4 - cp * 0.55;
+      slab.rotation.x = 0.42 + cp * 0.10;
+    }
+  } else { crackLine.visible = false; slab.visible = false; }
+  if (shot === 14) {
+    AVA.visible = true;
+    const q = Math.pow(u, 1.35);
+    const cx = lerp(34, 25, q), cz = lerp(-84, 2, q);
+    AVA.position.set(cx, groundH(cx, cz) + 1.2, cz);
+    avaBalls.forEach((b, i) => { b.position.x += Math.sin(f * 0.11 + i * 2.4) * 0.006; });
+  } else if (shot >= 15) {
+    AVA.visible = true; AVA.position.set(25, groundH(25, 2) + 0.6, 2);
+  } else AVA.visible = false;
+  // particles
+  if (shot === 8) spray(digSpray, f, _v1.set(-1.2, groundH(-1.2, -3.5) + 0.25, -3.5), 0.5, 0.8, 1.1);
+  else if (shot === 7) spray(digSpray, f, _v1.set(0.1, groundH(0.1, -2.75) + 0.2, -2.75), 0.3, 0.6, 0.8);
+  else digSpray.geometry.attributes.position.array.fill(-999), digSpray.geometry.attributes.position.needsUpdate = true;
+  if (shot === 14) {
+    const a = CREW[0], b = CREW[1];
+    a.legL.foot.getWorldPosition(_v1); b.legL.foot.getWorldPosition(_v2);
+    spray(runPowder, f, _v1.lerp(_v2, 0.5), 0.7, 1.1, 0.8);
+  } else runPowder.geometry.attributes.position.array.fill(-999), runPowder.geometry.attributes.position.needsUpdate = true;
+  scene.updateMatrixWorld(true);
+  return shot;
+}
+
+// ---------- physics audit (same code path as the render) ----------
+function distToSeg(p, a, b) {
+  const ab = b.clone().sub(a); const t = Math.min(Math.max(p.clone().sub(a).dot(ab) / ab.lengthSq(), 0), 1);
+  return p.distanceTo(a.clone().addScaledVector(ab, t));
+}
+window.__audit = function () {
+  const R = {frames: TOTAL, maxPen: 0, maxFloat: 0, maxSupportFloat: 0, maxGripGap: 0, gripWorst: null,
+             minAvaDist: 1e9, minTreeClear: 1e9, maxStretcherGap: 0, minCamClear: 1e9, camWorst: null, counts: {}};
+  const hv = new THREE.Vector3();
+  for (let f = 0; f < TOTAL; f++) {
+    const shot = updateScene(f);
+    for (let i = 0; i < 4; i++) {
+      const rig = CREW[i];
+      if (!rig._kneel) {
+        const [pen, flo, sup] = footPen(rig);
+        R.maxPen = Math.max(R.maxPen, pen); R.maxFloat = Math.max(R.maxFloat, flo);
+        R.maxSupportFloat = Math.max(R.maxSupportFloat, sup);
+      }
+      // grip gaps: hands vs their tool axis / target points
+      const tool = rig._tool;
+      if (tool === 'pole' && rig._pole.userData.axis) {
+        const ax = rig._pole.userData.axis;
+        const segA = rig._pole.position.clone().addScaledVector(
+          ax.b.clone().sub(ax.a).normalize(), -1.15);
+        const segB = rig._pole.position.clone().addScaledVector(
+          ax.b.clone().sub(ax.a).normalize(), 1.15);
+        for (const s of [-1, 1]) {
+          handWorld(rig, s, hv);
+          const g = distToSeg(hv, segA, segB);
+          if (g > R.maxGripGap) { R.maxGripGap = g; R.gripWorst = {f, shot, i, kind: 'pole'}; }
+        }
+      } else if (tool === 'shovel' && shovels[i].userData.axis) {
+        const ax = shovels[i].userData.axis;
+        const dir = ax.b.clone().sub(ax.a).normalize();
+        const segA = shovels[i].position.clone().addScaledVector(dir, -0.62);
+        const segB = shovels[i].position.clone().addScaledVector(dir, 0.62);
+        for (const s of [-1, 1]) {
+          handWorld(rig, s, hv);
+          const g = distToSeg(hv, segA, segB);
+          if (g > R.maxGripGap) { R.maxGripGap = g; R.gripWorst = {f, shot, i, kind: 'shovel'}; }
+        }
+      } else if (rig._gripPts && rig._gripPts.length) {
+        // IK targets: hand should be ON the target point (2 pts = per-hand L/R)
+        const pts = rig._gripPts;
+        const upd = (s, p) => { handWorld(rig, s, hv); const g = hv.distanceTo(p);
+          if (g > R.maxGripGap) { R.maxGripGap = g; R.gripWorst = {f, shot, i, kind: 'pts' + pts.length, act: rig._act}; } };
+        if (pts.length === 2) { upd(-1, pts[0]); upd(1, pts[1]); }
+        else if (pts.length === 1) { upd((rig._gripSides && rig._gripSides[0]) || -1, pts[0]); }
+      }
+      // tree clearance (root vs trunk)
+      for (const t of TREES) {
+        const d = Math.hypot(rig.root.position.x - t.x, rig.root.position.z - t.z) - t.r - 0.30;
+        R.minTreeClear = Math.min(R.minTreeClear, d);
+      }
+      // avalanche clearance during chase (shot 15)
+      if (shot === 14 && AVA.visible) {
+        const d = Math.hypot(rig.root.position.x - AVA.position.x, rig.root.position.z - AVA.position.z) - 10.5;
+        R.minAvaDist = Math.min(R.minAvaDist, d);
+      }
+    }
+    // camera clearance: camera point + sight segment vs pine cones (cone narrows with height)
+    {
+      const C = CAMS[shot], S2 = SHOTS[shot];
+      const uu = (f - S2.start_frame) / Math.max(S2.end_frame - S2.start_frame - 1, 1), suu = ss(uu);
+      const lx = lerp(C.l0[0], C.l1[0], suu), lz = lerp(C.l0[2], C.l1[2], suu);
+      const ly = groundH(lx, lz) + lerp(C.l0[1], C.l1[1], suu);
+      for (let k = 0; k <= 8; k++) {
+        const px = lerp(camera.position.x, lx, k / 8), py = lerp(camera.position.y, ly, k / 8),
+              pz = lerp(camera.position.z, lz, k / 8);
+        for (const t of TREES) {
+          const s = t.r / 0.35, baseY = groundH(t.x, t.z) - 0.1;
+          const hFrac = Math.min(Math.max((py - baseY) / (5.5 * s), 0), 1);
+          const req = 2.0 * s * (1 - hFrac) + (k === 0 ? 0.45 : 0.25);
+          const d = Math.hypot(px - t.x, pz - t.z) - req;
+          if (d < R.minCamClear) { R.minCamClear = d; R.camWorst = {f, shot, k, tree: [t.x, t.z]}; }
+        }
+      }
+    }
+    // stretcher ground contact on ground-mode shots
+    if (shot >= 15 && stretcher.visible) {
+      const bottom = stretcher.position.y - 0.10;
+      R.maxStretcherGap = Math.max(R.maxStretcherGap, Math.abs(bottom - groundH(stretcher.position.x, stretcher.position.z)));
+    }
+    // literal counts via projector on count shots (first frame of S3 and S16)
+    if (f === SHOTS[2].start_frame || f === SHOTS[15].start_frame) {
+      camera.updateMatrixWorld();
+      let n = 0; const det = [];
+      for (let i = 0; i < 4; i++) {
+        CREW[i].head.getWorldPosition(hv); hv.project(camera);
+        const inF = Math.abs(hv.x) < 0.97 && Math.abs(hv.y) < 0.97 && hv.z < 1;
+        if (inF) n++; det.push(inF ? 1 : 0);
+      }
+      R.counts[f] = {rescuers_in_frame: n, detail: det};
+    }
+  }
+  R.ok = R.maxPen <= 0.03 && R.maxSupportFloat <= 0.08 && R.maxGripGap <= 0.05 && R.minAvaDist > 0 &&
+         R.minTreeClear > 0 && R.minCamClear > 0 && R.maxStretcherGap <= 0.06 &&
+         Object.values(R.counts).every(c => c.rescuers_in_frame === 4);
+  return R;
+};
+// ---------- render API (frames.mjs pattern) ----------
+let logged = false;
+window.__renderFrame = function (n) {
+  updateScene(n);
+  renderer.render(scene, camera);
+  if (!logged) {
+    logged = true;
+    console.log('SCENE_OK rescuers=4 victim=1');
+    console.log(`FILM_OK mode=film frames=${TOTAL} mainHit=${HITS.alive} crackHit=${HITS.crack}`);
+  }
+};
+window.__renderFrame(0);
+window.__READY = true;
+
+</script>
+</body></html>
