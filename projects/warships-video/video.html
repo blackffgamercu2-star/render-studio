@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>10 Warships vs 10 Fighter Jets — VIDEO V6 MOTION TEST (L11 command6 + trucks grade)</title>
+<title>10 Warships vs 10 Fighter Jets — VIDEO V6 FILM (convoy physics + command6 + crew life, trucks grade)</title>
 <style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three.module.js"}}
@@ -1009,10 +1009,7 @@ function buildJet(code) {
 const V4_TEST_BUILD = false; // V5 FILM build (build_html_v5.py leaves this false)
 const FPS = 30, TOTAL_FRAMES = 1837;
 const V4_TEST = V4_TEST_BUILD || new URLSearchParams(location.search).get('test') === 'v4walk';
-const V6_TEST_BUILD = true; // V6 MOTION TEST build (build_html_v6test.py flips this ON for the test page)
-const V6_TEST = V6_TEST_BUILD || new URLSearchParams(location.search).get('test') === 'v6fire';
-const V6_TEST_F0 = 960; // film frame at clip frame 0 — L11 beat window f960..f1109 (t 32.000..36.967 s)
-const TOTAL_USE = (V6_TEST || V4_TEST) ? 150 : TOTAL_FRAMES;
+const TOTAL_USE = V4_TEST ? 150 : TOTAL_FRAMES;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sstep = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const rotY = (v, th) => new THREE.Vector3(v.x * Math.cos(th) + v.z * Math.sin(th), v.y, -v.x * Math.sin(th) + v.z * Math.cos(th));
@@ -1052,21 +1049,44 @@ for (let i = 0; i < SHIP_PLAN.length; i++) {
 }
 const hero = ships[0];
 const _v1 = new THREE.Vector3();
-const COUNT_OFF = [[0, 70], [-170, -20], [170, -20], [0, -110], [-170, -200], [170, -200], [0, -290], [-170, -380], [170, -380], [0, -470]]; // V5 COUNT RESTAGE: rigid count-formation slots (rel fleet centre)
-const countW = t => sstep(25.6, 27.7, t) * (1 - sstep(32.0, 34.6, t)) + sstep(49.6, 52.6, t);
+const COUNT_OFF = [[0, 70], [-170, -20], [170, -20], [0, -110], [-170, -200], [170, -200], [0, -290], [-170, -380], [170, -380], [0, -470]]; // V6: the PERMANENT convoy slots (were V5's windowed count formation)
+/* ================= V6 PHYSICS — RIGID CONVOY, WHOLE FILM =================
+   Abid's V6 order (2026-12-03): "jahaj jab side hota hai to dusre jahaj
+   me gus jata hai — physics most important." Measured root cause (V5
+   restage report): the fleet sailed at a common 5 m/s on INDIVIDUAL
+   headings (-30..+16 deg), so the formation SHEARED — by L16 two hull
+   centres were 5.5 m apart (two 121 m hulls in the same water); the V5
+   restage slot-locked only the count windows and left the blend ramps
+   and every other minute exposed. V6 removes the failure mode itself:
+   EVERY ship rides a fixed slot around the fleet centre for the WHOLE
+   film (min pairwise slot distance 180 m vs 121 m hulls), the whole
+   fleet shares ONE heading (FLEET_YAW — the mean-velocity heading, so
+   no ship crabs against its own wake), and the only per-ship motion
+   left is a bounded station-keeping sway (+-2.2 m per axis, phase-
+   offset per ship). Pairwise hull clearance is a formation constant,
+   proven for all 1837 frames by v6/physics_audit.mjs
+   (v6/PHYSICS_AUDIT_V6.md). Hero-relative staging is untouched:
+   heroPointAt / heroLocal / the bomb solver all read shipPosAt +
+   heroYawAt, so the captain's deck, cameras and grips follow the hero
+   exactly as before. STREAK3 / BANK5 keys were shifted by the hero's
+   slot-vs-plan delta (above) so their hero-relative geometry is the
+   shipped film's; the wrecks keep their fleet-space offsets (designed
+   clear of these slots; audited). */
 const _cpos = new THREE.Vector3();
 function shipPosAt(sh, t, out) {
-  out.copy(sh.plan).addScaledVector(sh.dir, SHIP_SPEED * t);
-  const w = countW(t);
-  if (w > 0) { const co = COUNT_OFF[ships.indexOf(sh)]; _cpos.copy(fleetCentreAt(t)).add(rotY(new THREE.Vector3(co[0], 0, co[1]), turnAt(t))); out.lerp(_cpos, w); }
+  const co = COUNT_OFF[ships.indexOf(sh)];
+  out.copy(fleetCentreAt(t)).add(rotY(_cpos.set(co[0], 0, co[1]), turnAt(t)));
+  out.x += Math.sin(t * 0.10 + sh.phase * 1.7) * 2.2;   // station-keeping sway (bounded; inside the audit's margin)
+  out.z += Math.cos(t * 0.083 + sh.phase * 2.3) * 2.2;
   return out;
 }
 const heroPosAt = t => shipPosAt(hero, t, new THREE.Vector3());
-const heroYawAt = t => hero.yaw + turnAt(t);
+const heroYawAt = t => FLEET_YAW + turnAt(t); // V6: convoy heading (was hero.yaw — the hero crabbed ~27 deg against the fleet's travel)
 function heroPointAt(t, x, y, z) { return heroPosAt(t).add(rotY(new THREE.Vector3(x, y, z), heroYawAt(t))); }
 const FLEET_C0 = new THREE.Vector3(), FLEET_V = new THREE.Vector3();
 for (const sh of ships) { FLEET_C0.add(sh.plan); FLEET_V.addScaledVector(sh.dir, SHIP_SPEED); }
 FLEET_C0.multiplyScalar(1 / ships.length); FLEET_V.multiplyScalar(1 / ships.length);
+const FLEET_YAW = Math.atan2(FLEET_V.x, FLEET_V.z); // V6: the convoy's ONE heading (direction of the mean fleet velocity)
 const fleetCentreAt = t => FLEET_C0.clone().addScaledVector(FLEET_V, t);
 
 /* ---------------- jets: formation slots + authored special sorties ---------------- */
@@ -1082,13 +1102,13 @@ const SLOTS = [ // two Vs of five, fleet-space offsets from the formation centre
   [0, 0, 0], [-55, 14, -45], [55, 14, -45], [-105, 30, -95], [105, 30, -95],
   [-40, 75, -170], [-95, 89, -215], [15, 89, -215], [-145, 105, -265], [65, 105, -265],
 ];
-const HOOK1 = WK([[0, -60, 205, -450], [1.15, -22, 58, -150], [1.8, 4, 45, 6], [2.7, 34, 105, 225], [5.2, 85, 235, 90], [9.5, 55, 300, -230], [13.5, 25, 290, -290]]);
+const HOOK1 = WK([[0, -60, 205, -450], [1.15, -22, 63, -150], [1.8, 4, 50, 6], [2.7, 34, 105, 225], [5.2, 85, 235, 90], [9.5, 55, 300, -230], [13.5, 25, 290, -290]]); // V6 PHYSICS: dive keys +5 m — the audit measured the shipped path grazing the hero's masthead with 0.23 m of bounding-box clearance (f23); +5 m keeps the mast-graze read at hook speed and restores a real margin (re-audited)
 const HOOK2 = WK([[0, -130, 215, -470], [1.3, -70, 66, -170], [2.0, -38, 52, 30], [3.0, -10, 110, 250], [5.5, 60, 240, 80], [9.5, 30, 295, -240], [13.5, 0, 285, -300]]);
-const MISS1 = WK([[34.6, -30, 120, -260], [36.6, -8, 50, -60], [37.7, 2, 42, 10], [38.8, 16, 80, 150], [40.5, 30, 150, 300]]);
+const MISS1 = WK([[34.6, -30, 120, -260], [36.6, -8, 55, -60], [37.7, 2, 47, 10], [38.8, 16, 80, 150], [40.5, 30, 150, 300]]); // V6 PHYSICS: low-pass keys +5 m — audit measured 0.61 m box clearance over the hero on the shipped arc (f1162); the pass still reads as a mast-graze, margin restored (re-audited)
 const BOMB1 = WK([[46.6, -50, 120, -380], [47.8, -14, 72, -210], [48.35, -2, 56, -138], [49.3, 4, 66, -30], [50.6, 14, 120, 140]]);
-const STREAK3 = WK([[23.9, -260, 120, 190], [25.2, -120, 80, 120], [26.4, 30, 62, 40], [27.6, 190, 85, -60], [28.9, 300, 140, -190]]);
+const STREAK3 = WK([[23.9, -258.7, 120, 93.1], [25.2, -116.9, 80, 23.6], [26.4, 34.8, 62, -56], [27.6, 196.5, 85, -155.6], [28.9, 308.4, 140, -285.2]]); // V6: keys shifted by the hero slot-vs-plan delta (make_tail_v6film.py) — hero-relative path identical to the shipped film
 const BREAK4 = WK([[18.1, -150, 40, 260], [20.5, 40, 48, 190], [22.0, 78, 54, 150], [23.9, 130, 80, 60]]);
-const BANK5 = WK([[42.8, 120, 150, 240], [44.6, 40, 105, 60], [45.8, -90, 120, -90], [46.9, -190, 165, -220]]);
+const BANK5 = WK([[42.8, 167.9, 150, 154.3], [44.6, 90.3, 105, -25.1], [45.8, -38.2, 120, -174.8], [46.9, -136.4, 165, -304.4]]); // V6: keys shifted by the hero slot-vs-plan delta (make_tail_v6film.py) — hero-relative path identical to the shipped film
 const jets = [];
 for (let i = 0; i < 10; i++) {
   const g = buildJet(String(i + 1).padStart(2, '0'));
@@ -2889,6 +2909,7 @@ function filmTick(t) {
       ph.rotation.set(0.03 * Math.sin(t * 0.7 + 1), 0.22 + 0.06 * Math.sin(t * 0.9), 0);
       v5PilArmL.sh.visible = v5PilArmR.sh.visible = false; v5ReleaseHandle.visible = false;
     }
+    if (inL8 || inL13 || inL14) { ph.rotation.x += 0.012 * Math.sin(f * 0.83 + 2.0); ph.rotation.z += 0.008 * Math.sin(f * 0.61); }   // V6: airframe buffet through the pilot's head while he flies the stick
     V4_SPEAK_PIL.update(st);
   }
 
@@ -2898,6 +2919,7 @@ function filmTick(t) {
     v4SetSeq('W4', [[345, 'binoc', {}], [434, 'proud', { fade: 8 }]]);
     fig.g.position.set(0.30, 13.49, -2.85); fig.g.rotation.set(0, -0.15, 0);
     P = v4PoseAt(fig, f);
+    if (f < 434) P.hd += 0.012 * Math.sin(f * 0.23 + 1.3);   // V6: scanning micro-nods while he watches through the binoculars
     if (f < 434) {                             // head tracks the jets (gaze math, clamped — §2 L4)
       const rel = fig.g.worldToLocal(jetPosAt(jets[0], t));
       P.turn = clamp(Math.atan2(rel.x, rel.z) / 0.9, -1, 1) * 0.85;
@@ -2922,6 +2944,7 @@ function filmTick(t) {
     fig.g.position.set(4.55, 8.7, z);
     fig.g.rotation.set(0, (Math.PI / 2) * v4sm((fw - 8) / 10), 0);
     v4ApplyPose(fig, P);
+    if (fw >= 8 && fw <= 20) fig.head.rotation.y += 0.30 * Math.sin(Math.PI * (fw - 8) / 12);   // V6: the head LEADS the turn to the rail (L15 gaze law) — already looking at the bar before the body finishes rotating
     hero.g.updateMatrixWorld(true);
     const zs = v5W5Z(Math.max(0, fw - 6)) * 0.2 + v5W5Z(Math.max(0, fw - 3)) * 0.3 + z * 0.5;
     const capL = new THREE.Vector3(4.55, 8.7, zs);
@@ -2974,6 +2997,9 @@ function filmTick(t) {
     v4SetSeq('W9', [[837, 'point', {}]]);
     fig.g.position.set(-0.9, 13.49, -2.2); fig.g.rotation.set(0, -0.25, 0);
     P = v4PoseAt(fig, f);
+    { const rel9 = fig.g.worldToLocal(jetPosAt(jets[0], t));   // V6: the point TRACKS the lead jet — head + pupils ride its real bearing (V5 held a frozen statue point for the whole window)
+      P.turn = clamp(Math.atan2(rel9.x, rel9.z) / 0.9, -1, 1) * 0.85;
+      P.look = clamp(Math.atan2(rel9.x, rel9.z) * 1.4, -1, 1); }
     v5Binoc.visible = false;
   } else if (t >= 31.772 && t < 37.112) {    // W10/11: held breath -> RUN -> plant -> POINT on "FIRE!" -> speak
     v4SetSeq('W1011', [[953, 'idle', { breathScale: 0.35 }], [1004, 'walk', { pace: 2.7, amp: 1.18, leanAdd: 0.09, armDamp: 0.5 }],
@@ -3024,6 +3050,7 @@ function filmTick(t) {
     if (f >= 1461 && f <= 1466) { for (const k of ['lL', 'lR']) { P[k][1] -= 0.08; P[k][2] += 0.08; } } // knees take the weight (triples still sum to 0)
     if (f >= 1468 && f < 1482) P.lean += -0.08 * Math.sin(Math.PI * (f - 1468) / 14);                    // lean rebound overshoot through the steps
     if (f >= 1488) P.cheek = Math.max(P.cheek, 0.30);              // determined by the re-grip
+    if (f >= 1528 && f < 1548) P.turn = 0.30 * Math.sin(Math.PI * (f - 1528) / 20);   // V6: head snap toward the fore turret as it fires through the smoke (the 51.0 s pulse)
     if (f >= 1548) P.turn = f < 1563 ? -0.4 : -0.4 + 0.8 * v4sm((f - 1563) / 20);                        // deck check: lookSide -0.4 -> +0.4
     P.hL = 'fist'; if (!(f >= 1461 && f < 1482)) P.hR = 'fist';   // fists on the bar (right hand opens only while it is off the bar, f1461-1482)
     P.blink = v4Blink(fig, f);
@@ -3158,6 +3185,94 @@ function v4ActCommand6(P, f, fig, prm) {
 }
 V4_ACTS.command6 = v4ActCommand6;
 
+/* ================= V6 FILM: CREW LIFE LAYER =================
+   Abid's V6 order (2026-12-03): movements aur enhance karo — koi
+   character statue-idle na rahe. The jointed captain + pilot run the
+   L15 pose engine (film block); the 60 STOCK crew (buildFigure poses)
+   were single frozen poses in V1-V5. This layer gives every stock
+   figure a living body, as pure functions of (t, seed) — chunk-safe,
+   no state:
+   - BREATH: torso scale breathes on the kit's own 3.3 s period
+     (v4ActIdle's rate), per-figure phase.
+   - HEAD WANDER: gaze targets change in ~70 f blocks and are reached
+     over 10 f — the v4ActIdle gaze law, transplanted onto the stock
+     head group; plus a slow micro-nod.
+   - WEIGHT SHIFT: a 6.4 s sway (the idle law's second period) rolls
+     the figure +-0.01 rad about its feet; 'stand'-pose arms (hanging,
+     |rx| < 0.3 at build) sway +-0.03 rad against it. Rail / point /
+     binoculars arms are WORKING arms — they are never touched.
+   - JET TRACKING (hero deck crew, L9-L12 track window): heads turn
+     toward the lead jet's actual bearing (clamped +-0.65, blended
+     over the window) — the crew watches the same jet the turrets
+     track. The captain's own windows are not stock figures and are
+     never touched by this layer.
+   - VOLLEY BRACE (L11-L12): on each pre-listed volley the whole
+     fleet's crew pitches forward 0.07 rad + head duck 0.15, staggered
+     per figure by hash (0-0.12 s) so the deck never bounces in
+     unison (choreograph stagger). Pitch is about the feet — boots
+     stay planted, nothing sinks into the deck.
+   Collection: direct children of each ship group + the CIC / bridge
+   interior sets whose structure matches buildFigure (head group at
+   y 1.515, arm groups at y 1.21). The jointed captain (pelvis-rooted)
+   does not match and is excluded by construction. Figures hidden by
+   the film block (bridgeCaptain / bridgePointer) are skipped. */
+const V6_CREW = [];
+function v6CollectFigures(root, ship) {
+  for (const c of root.children) {
+    if (!c.isGroup || c.visible === false) continue;
+    const headG = c.children.find(x => x.isGroup && Math.abs(x.position.y - 1.515) < 0.02);
+    if (!headG) continue;
+    const arms = c.children.filter(x => x.isGroup && Math.abs(x.position.y - 1.21) < 0.02);
+    const torso = c.children.find(x => x.isMesh && x.geometry === torsoGeo);
+    V6_CREW.push({ f: c, headG, arms, torso, ship,
+                   seed: 0.7 + V6_CREW.length * 1.37,
+                   baseArmX: arms.map(a => a.rotation.x),
+                   freeArm: arms.map(a => Math.abs(a.rotation.x) < 0.3) });
+  }
+}
+for (const sh of ships) v6CollectFigures(sh.g, sh);
+v6CollectFigures(cicSet, hero);
+v6CollectFigures(bridgeSet, hero);
+const V6_CREW_N = V6_CREW.length;
+function v6CrewTick(t) {
+  const f = Math.round(t * 30);
+  /* turret-track window envelope (same baked window as setTime) */
+  const trackEnv = sstep(28.004, 28.984, t) * (1 - sstep(41.862, 42.082, t));
+  let jetRel = null;
+  if (trackEnv > 0) { hero.g.updateWorldMatrix(true, false); jetRel = hero.g.worldToLocal(jetPosAt(jets[0], t)); }
+  for (let i = 0; i < V6_CREW_N; i++) {
+    const c = V6_CREW[i], s = c.seed;
+    /* breath (3.3 s) */
+    if (c.torso) c.torso.scale.set(1, 1 + 0.014 * Math.sin(V4_TAU * t / 3.3 + s), 0.82);
+    /* weight shift (6.4 s) about the feet */
+    c.f.rotation.z = 0.010 * Math.sin(V4_TAU * t / 6.4 + s * 1.3);
+    /* head wander: 70 f gaze blocks, 10 f reach (the idle gaze law) */
+    const blk = Math.floor(f / 70), u = v4sm((f - blk * 70) / 10);
+    const tgt = b => v4hash(s * 7.7 + b * 3.3) > 0.5 ? (v4hash(s * 9.1 + b * 5.7) - 0.5) * 0.9 : 0;
+    let hy = tgt(blk - 1) + (tgt(blk) - tgt(blk - 1)) * u;
+    /* hero deck crew watch the lead jet while the turrets track it */
+    if (jetRel && c.ship === hero) {
+      const dx = jetRel.x - c.f.position.x, dz = jetRel.z - c.f.position.z;
+      let rel = Math.atan2(dx, dz) - c.f.rotation.y;
+      while (rel > Math.PI) rel -= V4_TAU; while (rel < -Math.PI) rel += V4_TAU;
+      hy = hy * (1 - trackEnv) + clamp(rel, -0.65, 0.65) * trackEnv;
+    }
+    /* volley brace: staggered pitch + duck on the pre-listed volleys */
+    let brace = 0;
+    if (t > 34.5 && t < 42.6) {
+      const dl = 0.03 * (i % 5);
+      for (const v of VOLLEYS) brace = Math.max(brace, pulse(t - dl, v, 0.55));
+    }
+    c.headG.rotation.y = hy;
+    c.headG.rotation.x = 0.02 * Math.sin(V4_TAU * t / 4.7 + s * 1.7) + 0.15 * brace;
+    c.f.rotation.x = 0.07 * brace;
+    /* free (hanging) arms sway against the weight shift; working arms untouched */
+    for (let a = 0; a < c.arms.length; a++) {
+      if (c.freeArm[a]) c.arms[a].rotation.x = c.baseArmX[a] + 0.03 * Math.sin(V4_TAU * t / 6.4 + s * 1.3 + (a ? 0.4 : 0));
+    }
+  }
+}
+
 /* ---------------- bomb: ballistic, solved at init to hit the hero fore deck ---------------- */
 const BOMB_T0 = wT(48.35);
 let BOMB = null;
@@ -3238,8 +3353,8 @@ function shakeAmp(t) {
 }
 const SHOTS = [
   {t0: 0.000, t1: 2.403, fov: 60, cam(t, u) { const e = sstep(0, 1, u); // S1 HOOK count wide (SUBJECT LOCK: fleet + flagship in frame every frame): drone high over the fleet, diving toward the flagship — never whips past it
-      const p = fleetCentreAt(t).add(new THREE.Vector3(185, 138, 408)).lerp(heroPointAt(t, 30, 30, 110), 0.55 * e);
-      const lk = fleetCentreAt(t).add(new THREE.Vector3(0, 48, -40)).lerp(heroPointAt(t, 0, 15, 28), 0.5 * e);
+      const p = fleetCentreAt(t).add(new THREE.Vector3(-380, 560, 900)).lerp(heroPointAt(t, 30, 30, 110), 0.15 * e);
+      const lk = fleetCentreAt(t).add(new THREE.Vector3(0, 48, -140)).lerp(heroPointAt(t, 0, 15, 28), 0.15 * e); // V6 COUNT REFIT: the convoy is 540 m deep (the shipped plan fleet was 283 m) — the shipped S1 framing fit only 6/10 hulls by projector / 7 by grounding. This high oblique port-quarter dive with a gentler hero lerp holds 10/10 ships + 10/10 jets for the whole dive, min separation 9.0 px at f0 (v6/count_projector_v6.py)
       return [p, lk]; }},
   {t0: 2.403, t1: 7.712, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S2 waterline bow tracking alongside the flagship, tilting up the superstructure as the armament is listed
       return [heroPointAt(t, 26 - 4 * e, 3.5, 95 - 25 * e), heroPointAt(t, 0, 8 + 9 * e, 30)]; }},
@@ -3288,7 +3403,7 @@ function setTime(t) {
   for (const sh of ships) {
     shipPosAt(sh, t, sh.g.position);
     sh.g.position.y = Math.sin(t * 0.55 + sh.phase) * 0.35;
-    sh.g.rotation.set(Math.sin(t * 0.4 + sh.phase) * 0.006, sh.yaw + turnAt(t), sh.baseRoll + (sh === hero ? v5ListAt(t) : 0) + Math.sin(t * 0.47 + sh.phase * 2) * 0.008);
+    sh.g.rotation.set(Math.sin(t * 0.4 + sh.phase) * 0.006, FLEET_YAW + turnAt(t), sh.baseRoll + (sh === hero ? v5ListAt(t) : 0) + Math.sin(t * 0.47 + sh.phase * 2) * 0.008);
     sh.g.scale.setScalar(sh.s);
     if (sh.radar) sh.radar.rotation.y = t * 1.8 + sh.phase;
   }
@@ -3301,7 +3416,7 @@ function setTime(t) {
     for (const tr of sh.turrets) {
       const tw = new THREE.Vector3(); tr.g.getWorldPosition(tw);
       const dx = jet1Pos.x - tw.x, dz = jet1Pos.z - tw.z;
-      let des = Math.atan2(dx, dz) - (sh.yaw + turnAt(t));
+      let des = Math.atan2(dx, dz) - (FLEET_YAW + turnAt(t));
       while (des > Math.PI) des -= 2 * Math.PI; while (des < -Math.PI) des += 2 * Math.PI;
       const lim = tr.baseYaw === 0 ? 1.25 : 1.0;
       const local = clamp(des - tr.baseYaw, -lim, lim);
@@ -3392,12 +3507,13 @@ function setTime(t) {
   camera.position.copy(cp); camera.lookAt(lk);
   camera.fov = shot.fov; camera.updateProjectionMatrix();
   if (V4_TEST) testTick(t); else filmTick(t); // V5 FILM: captain + pilot pose-engine driver (filmTick overrides the S5/S11 cameras)
+  v6CrewTick(t); // V6 FILM: stock-crew life layer (breath / gaze wander / jet tracking / staggered volley braces)
 }
 
 /* ---------------- frame interface for the driver ---------------- */
 let satLogged = false;
 window.__renderFrame = n => {
-  const t = (V6_TEST ? V6_TEST_F0 + Math.min(n, 149) : (V4_TEST ? Math.min(n, 149) : n)) / FPS;
+  const t = (V4_TEST ? Math.min(n, 149) : n) / FPS;
   setTime(t);
   renderer.render(scene, camera);
   if (!satLogged) {
@@ -3412,10 +3528,7 @@ window.__renderFrame = n => {
       sat += mx === 0 ? 0 : (mx - mn) / mx; cnt++;
     }
     console.log('SATURATION_MEAN ' + (sat / cnt).toFixed(3) + ' (gate >= 0.45)');
-    if (V6_TEST) {
-      console.log('SCENE_OK ships=10 jets=10 frames=150 test=v6fire window=960-1109 bombHit=' + BOMB.tHit.toFixed(2));
-      console.log('CREW_OK figures=' + CREW_TOTAL + ' pilots=10 (hero 15, fleet 5 x 9)');
-    } else if (V4_TEST) {
+    if (V4_TEST) {
       console.log('SCENE_OK ships=10 jets=10 frames=150 test=v4walk bombHit=' + BOMB.tHit.toFixed(2));
       console.log('CREW_OK figures=' + CREW_TOTAL + ' pilots=10 (hero 15, fleet 5 x 9) + captain jointed (test, uncounted)');
     } else {
