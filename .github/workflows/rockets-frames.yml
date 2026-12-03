@@ -1,0 +1,53 @@
+# 3 Rockets, 1 Moon Window — frames render (Mirror Action Kit, github route)
+# FULL FILM MODE: 8 chunks — frames 0..1719 (1719 frames total).
+# Project path in repo: projects/rockets-moon/
+# video.html is the FILM page (1719 frames, FILM_OK line in chunk-0 log).
+# frames.mjs needs Node >= 21 (global WebSocket) — 22 pinned.
+name: rockets-frames
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'projects/rockets-moon/**'
+
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { start: 0, end: 215 }
+          - { start: 215, end: 430 }
+          - { start: 430, end: 645 }
+          - { start: 645, end: 860 }
+          - { start: 860, end: 1075 }
+          - { start: 1075, end: 1290 }
+          - { start: 1290, end: 1505 }
+          - { start: 1505, end: 1719 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install chrome-headless-shell
+        working-directory: projects/rockets-moon
+        run: |
+          npm init -y >/dev/null 2>&1 || true
+          npm i @puppeteer/browsers >/dev/null 2>&1
+          npx @puppeteer/browsers install chrome-headless-shell@stable --path $HOME/browsers
+      - name: Render frames ${{ matrix.start }}-${{ matrix.end }}
+        working-directory: projects/rockets-moon
+        env:
+          CHROME_PATH: ${{ github.workspace }}/../browsers/chrome-headless-shell/linux-*/chrome-headless-shell-linux64/chrome-headless-shell
+        run: |
+          export CHROME_PATH=$(ls -d $HOME/browsers/chrome-headless-shell/linux-*/chrome-headless-shell-linux64/chrome-headless-shell | head -1)
+          echo "CHROME_PATH=$CHROME_PATH"
+          node frames.mjs ${{ matrix.start }} ${{ matrix.end }} frames_out
+          ls frames_out | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.start }}-${{ matrix.end }}
+          path: projects/rockets-moon/frames_out/*.png
+          if-no-files-found: error
