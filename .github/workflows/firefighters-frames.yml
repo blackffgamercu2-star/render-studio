@@ -1,0 +1,53 @@
+# 3 Firefighters vs 1 Burning Tower — frames render (Mirror Action Kit, github route)
+# FULL FILM MODE: 8 chunks — frames 0..1673 (1673 frames total).
+# Project path in repo: projects/firefighters-tower/
+# video.html is the FILM page (1673 frames, FILM_OK line in chunk-0 log).
+# frames.mjs needs Node >= 21 (global WebSocket) — 22 pinned.
+name: firefighters-frames
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'projects/firefighters-tower/**'
+
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { start: 0, end: 210 }
+          - { start: 210, end: 420 }
+          - { start: 420, end: 630 }
+          - { start: 630, end: 840 }
+          - { start: 840, end: 1050 }
+          - { start: 1050, end: 1260 }
+          - { start: 1260, end: 1470 }
+          - { start: 1470, end: 1673 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install chrome-headless-shell
+        working-directory: projects/firefighters-tower
+        run: |
+          npm init -y >/dev/null 2>&1 || true
+          npm i @puppeteer/browsers >/dev/null 2>&1
+          npx @puppeteer/browsers install chrome-headless-shell@stable --path $HOME/browsers
+      - name: Render frames ${{ matrix.start }}-${{ matrix.end }}
+        working-directory: projects/firefighters-tower
+        env:
+          CHROME_PATH: ${{ github.workspace }}/../browsers/chrome-headless-shell/linux-*/chrome-headless-shell-linux64/chrome-headless-shell
+        run: |
+          export CHROME_PATH=$(ls -d $HOME/browsers/chrome-headless-shell/linux-*/chrome-headless-shell-linux64/chrome-headless-shell | head -1)
+          echo "CHROME_PATH=$CHROME_PATH"
+          node frames.mjs ${{ matrix.start }} ${{ matrix.end }} frames_out
+          ls frames_out | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.start }}-${{ matrix.end }}
+          path: projects/firefighters-tower/frames_out/*.png
+          if-no-files-found: error
