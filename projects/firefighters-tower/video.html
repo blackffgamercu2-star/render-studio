@@ -1,0 +1,1809 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>3 Firefighters vs 1 Burning Tower — FILM</title>
+<style>html,body{margin:0;padding:0;background:#070b16;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+
+/* ============ 3 FIREFIGHTERS vs 1 BURNING TOWER — world base ============
+   Night street, 40-storey tower (floors 14-40 burning + floor-8 pocket),
+   fire truck with aerial ladder, lobby door (breach), hydrant.
+   Methods: warships V6 recipe (PBR + PMREM dome, ACES, PCFSoft,
+   procedural canvas textures). Timed layer (film_layer.js) drives
+   everything as a pure function of frame n. */
+
+// ============ RENDERER ============
+const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+renderer.setPixelRatio(1);
+renderer.setSize(1080, 1920);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.22;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0d1424, 0.0021);
+const camera = new THREE.PerspectiveCamera(58, 1080 / 1920, 0.5, 2600);
+
+// ============ HELPERS ============
+function canvasTex(w, h, fn, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  fn(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+let seed = 23;
+function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+function rr(a, b) { return a + rnd() * (b - a); }
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const ss = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+function hash1(k) { const s = Math.sin(k * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function vn(x) { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  return hash1(i) * (1 - u) + hash1(i + 1) * u; }
+
+// ============ NIGHT SKY DOME + PMREM ============
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `
+    varying vec3 vDir;
+    void main(){
+      float h = clamp(vDir.y, -1.0, 1.0);
+      vec3 zen = vec3(0.012, 0.025, 0.075);
+      vec3 mid = vec3(0.045, 0.085, 0.20);
+      vec3 low = vec3(0.13, 0.14, 0.20);
+      vec3 col = mix(low, mid, smoothstep(-0.02, 0.30, h));
+      col = mix(col, zen, smoothstep(0.28, 0.75, h));
+      // city glow on the horizon, warm sodium
+      col += vec3(0.55, 0.30, 0.10) * pow(1.0 - abs(h - 0.01), 10.0) * 0.35;
+      // moon glow (high right)
+      vec3 md = normalize(vec3(0.55, 0.62, -0.45));
+      float m = max(dot(normalize(vDir), md), 0.0);
+      col += vec3(0.45, 0.52, 0.66) * pow(m, 90.0) * 0.7;
+      col += vec3(0.20, 0.24, 0.36) * pow(m, 7.0) * 0.16;
+      gl_FragColor = vec4(col, 1.0);
+    }`
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 20), skyMat));
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const es = new THREE.Scene();
+  es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), skyMat.clone()));
+  scene.environment = pmrem.fromScene(es, 0.04).texture;
+  scene.environmentIntensity = 0.75;
+}
+{ // stars
+  const n = 500, p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const a = rnd() * Math.PI * 2, e = 0.3 + rnd() * 1.2, r = 1400;
+    p[i * 3] = Math.cos(a) * Math.cos(e) * r; p[i * 3 + 1] = Math.sin(e) * r; p[i * 3 + 2] = Math.sin(a) * Math.cos(e) * r;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({color: 0xbdcbe8, size: 2.0, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.65})));
+}
+
+// ============ LIGHTS ============
+const moonLight = new THREE.DirectionalLight(0xaFC4e8, 1.5);
+moonLight.position.set(180, 260, -140);
+moonLight.castShadow = true;
+moonLight.shadow.mapSize.set(2048, 2048);
+moonLight.shadow.camera.left = -60; moonLight.shadow.camera.right = 60;
+moonLight.shadow.camera.top = 90; moonLight.shadow.camera.bottom = -20;
+moonLight.shadow.camera.far = 700; moonLight.shadow.bias = -0.0006; moonLight.shadow.normalBias = 0.5;
+scene.add(moonLight);
+scene.add(new THREE.HemisphereLight(0x33456b, 0x1a1410, 0.85));
+const streetFill = new THREE.PointLight(0xffd9b0, 150, 48, 1.8); streetFill.position.set(0, 7, 12); scene.add(streetFill);
+const fireLight1 = new THREE.PointLight(0xff7a26, 900, 130, 1.8); fireLight1.position.set(0, 88, -2); scene.add(fireLight1);
+const fireLight2 = new THREE.PointLight(0xff8c30, 500, 90, 1.8); fireLight2.position.set(-10, 27, -2); scene.add(fireLight2);
+const lobbyLight = new THREE.PointLight(0xffc98a, 60, 26, 1.8); lobbyLight.position.set(0, 3.2, -8); scene.add(lobbyLight);
+
+// ============ GROUND / STREET ============
+const asphaltTex = canvasTex(512, 512, (g, w, h) => {
+  g.fillStyle = '#23252b'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 9000; i++) { const v = 22 + Math.random() * 30; g.fillStyle = `rgba(${v},${v},${v + 6},0.5)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  for (let i = 0; i < 26; i++) { g.fillStyle = 'rgba(12,12,16,0.35)'; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, rr(14, 60), rr(8, 30), Math.random() * 3, 0, 7); g.fill(); }
+});
+asphaltTex.repeat.set(14, 14);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(340, 340),
+  new THREE.MeshStandardMaterial({map: asphaltTex, roughness: 0.42, metalness: 0.08, envMapIntensity: 0.7}));
+ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, 30);
+ground.receiveShadow = true; scene.add(ground);
+const walkTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#4a4a4e'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 3000; i++) { const v = 58 + Math.random() * 26; g.fillStyle = `rgba(${v},${v},${v},0.5)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  g.strokeStyle = 'rgba(20,20,22,0.6)'; g.lineWidth = 3;
+  for (let i = 0; i <= 2; i++) { g.beginPath(); g.moveTo(i * w / 2, 0); g.lineTo(i * w / 2, h); g.stroke(); g.beginPath(); g.moveTo(0, i * h / 2); g.lineTo(w, i * h / 2); g.stroke(); }
+});
+walkTex.repeat.set(20, 3);
+const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(120, 0.18, 11),
+  new THREE.MeshStandardMaterial({map: walkTex, roughness: 0.8}));
+sidewalk.position.set(0, 0.09, 0.5); sidewalk.receiveShadow = true; scene.add(sidewalk);
+// road dashes
+const dashMat = new THREE.MeshStandardMaterial({color: 0xb9bdc4, roughness: 0.7});
+for (let i = 0; i < 9; i++) {
+  const d = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 3.2), dashMat);
+  d.position.set(-38 + i * 10, 0.011, 15.5); scene.add(d);
+}
+
+// ============ THE TOWER (40 floors) ============
+const FLOOR_H = 3.1, FLOORS = 40, TOWER_W = 34, TOWER_D = 26;
+const TOWER_H = FLOOR_H * FLOORS;                    // 124 m
+const FACE_Z = -5;                                   // front face plane
+const towerTex = canvasTex(1024, 2048, (g, w, h) => {
+  g.fillStyle = '#3d4149'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 5000; i++) { const v = 48 + Math.random() * 22; g.fillStyle = `rgba(${v},${v + 2},${v + 8},0.35)`; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); }
+  const cols = 10, rows = FLOORS, cw = w / cols, chh = h / rows;
+  for (let r = 0; r < rows; r++) {
+    const y = h - (r + 1) * chh;
+    g.fillStyle = 'rgba(16,18,24,0.85)'; g.fillRect(0, y + chh - 3, w, 3);   // slab band
+    for (let c = 0; c < cols; c++) {
+      const x = c * cw + cw * 0.18, ww = cw * 0.64, yy = y + chh * 0.20, hh = chh * 0.58;
+      const lit = rnd() < 0.13, dark = rnd() < 0.5;
+      g.fillStyle = lit ? '#e8b96a' : (dark ? '#10141d' : '#1a2231');
+      g.fillRect(x, yy, ww, hh);
+      g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(x, yy, ww, 3);
+      g.strokeStyle = 'rgba(8,9,12,0.9)'; g.lineWidth = 2; g.strokeRect(x, yy, ww, hh);
+    }
+  }
+});
+const towerMat = new THREE.MeshStandardMaterial({map: towerTex, roughness: 0.62, metalness: 0.18, envMapIntensity: 0.7});
+const tower = new THREE.Mesh(new THREE.BoxGeometry(TOWER_W, TOWER_H, TOWER_D), towerMat);
+tower.position.set(0, TOWER_H / 2, FACE_Z - TOWER_D / 2);
+tower.castShadow = true; tower.receiveShadow = true; scene.add(tower);
+// roof kit: parapet, AC units, water tank, warning light
+{
+  const conc = new THREE.MeshStandardMaterial({color: 0x3a3e46, roughness: 0.8});
+  const par = new THREE.Mesh(new THREE.BoxGeometry(TOWER_W + 0.6, 1.1, TOWER_D + 0.6), conc);
+  par.position.set(0, TOWER_H + 0.4, FACE_Z - TOWER_D / 2); scene.add(par);
+  for (const [x, z, s] of [[-9, -14, 3.2], [2, -20, 4.0], [10, -12, 2.6]]) {
+    const ac = new THREE.Mesh(new THREE.BoxGeometry(s, 1.7, s * 0.8), conc);
+    ac.position.set(x, TOWER_H + 1.6, z); ac.castShadow = true; scene.add(ac);
+  }
+  const tank = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 4.6, 14), conc);
+  tank.position.set(-13, TOWER_H + 3.0, -24); scene.add(tank);
+}
+const warnLight = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8),
+  new THREE.MeshBasicMaterial({color: 0xff2a20}));
+warnLight.position.set(0, TOWER_H + 1.6, FACE_Z - TOWER_D / 2); scene.add(warnLight);
+// neighbouring silhouettes
+const nbTex = canvasTex(256, 512, (g, w, h) => {
+  g.fillStyle = '#14171f'; g.fillRect(0, 0, w, h);
+  for (let r = 0; r < 22; r++) for (let c = 0; c < 6; c++) {
+    if (rnd() < 0.3) { g.fillStyle = `rgba(232,185,106,${rr(0.35, 0.9)})`; g.fillRect(14 + c * 40, 14 + r * 22, 20, 12); }
+  }
+});
+for (const [x, z, wdt, hgt] of [[-38, -22, 22, 62], [40, -26, 26, 84], [-30, 6, 16, 30]]) {
+  const nb = new THREE.Mesh(new THREE.BoxGeometry(wdt, hgt, 18),
+    new THREE.MeshStandardMaterial({map: nbTex, roughness: 0.9}));
+  nb.position.set(x, hgt / 2, z); scene.add(nb);
+}
+
+// ============ LOBBY + BREACH DOOR ============
+const lobbyTex = canvasTex(512, 384, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, '#e8a866'); gr.addColorStop(0.72, '#f4c384'); gr.addColorStop(1, '#c98d4e');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(120,70,30,0.55)'; g.fillRect(0, h * 0.74, w, h * 0.26);          // floor band
+  g.strokeStyle = 'rgba(90,50,20,0.8)'; g.lineWidth = 5;
+  g.strokeRect(w * 0.10, h * 0.16, w * 0.20, h * 0.58);                               // inner door L
+  g.strokeRect(w * 0.70, h * 0.16, w * 0.20, h * 0.58);                               // inner door R
+  g.strokeRect(w * 0.42, h * 0.30, w * 0.16, h * 0.44);                               // inner door C
+  g.fillStyle = 'rgba(255,240,200,0.85)'; g.fillRect(w * 0.44, h * 0.06, w * 0.12, h * 0.05); // ceiling light
+  const vg = g.createRadialGradient(w/2, h/2, h*0.2, w/2, h/2, h*0.85);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(60,30,10,0.45)');
+  g.fillStyle = vg; g.fillRect(0, 0, w, h);
+});
+const lobbyGlow = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 4.4),
+  new THREE.MeshBasicMaterial({map: lobbyTex}));
+lobbyGlow.position.set(0, 2.2, FACE_Z + 0.02); scene.add(lobbyGlow);
+{
+  // entrance frame = sirf jambs + header (solid box glow ko kha jata tha)
+  const jambM = new THREE.MeshStandardMaterial({color: 0x22242a, roughness: 0.6, metalness: 0.4});
+  for (const sx of [-1, 1]) {
+    const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.6, 4.8, 0.5), jambM);
+    jamb.position.set(sx * 3.1, 2.4, FACE_Z - 0.05); scene.add(jamb);
+  }
+  const header = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.7, 0.5), jambM);
+  header.position.set(0, 4.75, FACE_Z - 0.05); scene.add(header);
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.14, 0.9),
+    new THREE.MeshStandardMaterial({color: 0x2c2f36, roughness: 0.7}));
+  sill.position.set(0, 0.07, FACE_Z + 0.2); scene.add(sill);
+}
+const lobbyDoor = new THREE.Group();                 // hinge at left jamb
+lobbyDoor.position.set(-1.35, 0, FACE_Z + 0.06);
+{
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(2.7, 4.1, 0.14),
+    new THREE.MeshStandardMaterial({color: 0x4b3a28, roughness: 0.45, metalness: 0.55}));
+  panel.position.set(1.35, 2.05, 0); panel.castShadow = true; lobbyDoor.add(panel);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.5, 0.17),
+    new THREE.MeshStandardMaterial({color: 0xd8b96a, roughness: 0.12, metalness: 0.3, emissive: 0x8a5c14, emissiveIntensity: 0.7}));
+  glass.position.set(1.35, 2.5, 0); lobbyDoor.add(glass);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.09, 0.2),
+    new THREE.MeshStandardMaterial({color: 0x9aa2ab, roughness: 0.3, metalness: 0.8}));
+  bar.position.set(1.35, 1.15, 0.06); lobbyDoor.add(bar);
+}
+scene.add(lobbyDoor);
+
+// ============ FIRE (window flames, pocket, smoke, embers) ============
+const flameTex = canvasTex(128, 256, (g, w, h) => {
+  const rg = g.createRadialGradient(w / 2, h * 0.78, 4, w / 2, h * 0.62, h * 0.52);
+  rg.addColorStop(0, 'rgba(255,246,214,1)'); rg.addColorStop(0.25, 'rgba(255,196,84,0.95)');
+  rg.addColorStop(0.55, 'rgba(255,110,26,0.75)'); rg.addColorStop(1, 'rgba(210,40,4,0)');
+  g.fillStyle = rg;
+  g.beginPath(); g.moveTo(w * 0.06, h * 0.98);
+  g.quadraticCurveTo(w * 0.10, h * 0.45, w * 0.5, h * 0.02);
+  g.quadraticCurveTo(w * 0.90, h * 0.45, w * 0.94, h * 0.98);
+  g.quadraticCurveTo(w * 0.5, h * 0.86, w * 0.06, h * 0.98); g.fill();
+});
+const smokeTex = canvasTex(256, 256, (g) => {
+  for (let i = 0; i < 42; i++) { const px = 48 + Math.random() * 160, py = 48 + Math.random() * 160, r = 22 + Math.random() * 46;
+    const rg = g.createRadialGradient(px, py, 0, px, py, r);
+    rg.addColorStop(0, 'rgba(255,255,255,0.55)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.fillRect(px - r, py - r, r * 2, r * 2); }
+});
+const glowTex = canvasTex(128, 128, (g) => {
+  const rg = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.4, 'rgba(255,255,255,0.4)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+});
+const FLAMES = [];       // {spr, spr2, seed, x, y, pocket}
+function addFlameWindow(x, y, s, pocket) {
+  const mat = new THREE.SpriteMaterial({map: flameTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.95});
+  const spr = new THREE.Sprite(mat); spr.position.set(x, y, FACE_Z + 0.55); spr.scale.set(1.5 * s, 2.9 * s, 1);
+  const spr2 = new THREE.Sprite(mat.clone()); spr2.position.set(x + 0.3, y - 0.3, FACE_Z + 0.75); spr2.scale.set(0.8 * s, 1.7 * s, 1);
+  scene.add(spr); scene.add(spr2);
+  FLAMES.push({spr, spr2, seed: rnd() * 40, x, y, s, pocket: !!pocket});
+}
+for (let f = 14; f <= 40; f++) {                     // main fire floors
+  const y = f * FLOOR_H + 1.6;
+  const nWin = f > 32 ? 6 : 4;
+  for (let i = 0; i < nWin; i++) {
+    const c = Math.floor(rnd() * 10);
+    addFlameWindow(-15.3 + c * 3.4 + rr(-0.4, 0.4), y, rr(0.85, 1.5) * (f > 34 ? 1.35 : 1), false);
+  }
+}
+for (const wx of [-11.9, -8.5, -5.1]) addFlameWindow(wx, 8 * FLOOR_H + 1.7, 1.5, true);  // floor-8 pocket (hose target)
+for (let i = 0; i < 7; i++) {                        // scattered singles, floors 5-13
+  const f = 5 + Math.floor(rnd() * 9), c = Math.floor(rnd() * 10);
+  if (f === 10 && c >= 3 && c <= 5) continue;        // mother window stays flame-free
+  addFlameWindow(-15.3 + c * 3.4, f * FLOOR_H + 1.6, rr(0.6, 0.95), false);
+}
+// mother window (floor 10, x=-4): broken opening
+const MOM_WIN = new THREE.Vector3(-4, 10 * FLOOR_H + 1.55, FACE_Z);
+{
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.1),
+    new THREE.MeshStandardMaterial({color: 0x05060a, roughness: 1}));
+  hole.position.set(MOM_WIN.x, MOM_WIN.y, FACE_Z + 0.06); scene.add(hole);
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.18, 0.5),
+    new THREE.MeshStandardMaterial({color: 0x2c2f36, roughness: 0.7}));
+  sill.position.set(MOM_WIN.x, MOM_WIN.y - 1.12, FACE_Z + 0.2); scene.add(sill);
+  // elderly balcony (floor 6, x=9)
+  const bal = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.22, 1.1),
+    new THREE.MeshStandardMaterial({color: 0x2c2f36, roughness: 0.7}));
+  bal.position.set(9, 6 * FLOOR_H + 0.1, FACE_Z + 0.55); scene.add(bal);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.8, 0.06),
+    new THREE.MeshStandardMaterial({color: 0x3c4048, roughness: 0.5, metalness: 0.6}));
+  rail.position.set(9, 6 * FLOOR_H + 0.6, FACE_Z + 1.05); scene.add(rail);
+}
+const SMOKES = [];
+for (let i = 0; i < 54; i++) {
+  const mat = new THREE.SpriteMaterial({map: smokeTex, transparent: true, depthWrite: false, color: 0x2e3138, opacity: 0});
+  const spr = new THREE.Sprite(mat); scene.add(spr);
+  const f = 12 + Math.floor(rnd() * 29);
+  SMOKES.push({spr, bx: rr(-15, 15), by: f * FLOOR_H + 2.5, bz: FACE_Z + rr(0.5, 2.5),
+               seed: rnd(), period: rr(9, 15), drift: rr(4, 9)});
+}
+const EMBERS = (() => {
+  const n = 220, p = new Float32Array(n * 3), sd = new Float32Array(n);
+  for (let i = 0; i < n; i++) { sd[i] = rnd(); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({color: 0xffa63e, size: 0.55, map: glowTex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false}));
+  scene.add(pts);
+  return {pts, p, sd, n};
+})();
+
+// ============ FIRE TRUCK + AERIAL LADDER ============
+const truck = new THREE.Group(); truck.position.set(7.5, 0, 11); truck.rotation.y = 0.5; scene.add(truck);
+const truckTex = canvasTex(512, 256, (g, w, h) => {
+  g.fillStyle = '#a02318'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#e8e4da'; g.fillRect(0, h * 0.30, w, h * 0.13);
+  g.fillStyle = '#c8cdd2'; for (let i = 0; i < 5; i++) g.fillRect(28 + i * 96, h * 0.52, 74, h * 0.36);
+  g.fillStyle = '#202226'; g.font = 'bold 44px sans-serif'; g.fillText('ENGINE 3', 150, 62);
+  g.fillStyle = '#f2c230'; g.fillRect(0, h * 0.46, w, 7);
+});
+{
+  const bodyM = new THREE.MeshStandardMaterial({map: truckTex, roughness: 0.38, metalness: 0.25, envMapIntensity: 0.9});
+  const body = new THREE.Mesh(new THREE.BoxGeometry(7.6, 2.5, 2.5), bodyM);
+  body.position.y = 1.85; body.castShadow = true; truck.add(body);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.9, 2.4),
+    new THREE.MeshStandardMaterial({color: 0xa02318, roughness: 0.32, metalness: 0.25, envMapIntensity: 0.9}));
+  cab.position.set(4.7, 1.5, 0); cab.castShadow = true; truck.add(cab);
+  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.85, 2.0),
+    new THREE.MeshPhysicalMaterial({color: 0x9fc4d8, roughness: 0.08, clearcoat: 1, envMapIntensity: 1.8}));
+  shield.position.set(5.87, 1.85, 0); truck.add(shield);
+  const wheelM = new THREE.MeshStandardMaterial({color: 0x0c0c0e, roughness: 0.9});
+  const hubM = new THREE.MeshStandardMaterial({color: 0x9aa2ab, roughness: 0.3, metalness: 0.8});
+  for (const [x, z] of [[-2.6, 1.28], [2.2, 1.28], [-2.6, -1.28], [2.2, -1.28], [4.6, 1.28], [4.6, -1.28]]) {
+    const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.35, 18), wheelM);
+    wh.rotation.x = Math.PI / 2; wh.position.set(x, 0.55, z); truck.add(wh);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.37, 12), hubM);
+    hub.rotation.x = Math.PI / 2; hub.position.set(x, 0.55, z); truck.add(hub);
+  }
+  const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 2.5), hubM);
+  bumper.position.set(5.95, 0.62, 0); truck.add(bumper);
+}
+const STROBES = [];
+for (const [x, col] of [[4.7, 0xff2213], [4.05, 0x2266ff], [5.35, 0xff2213]]) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.5),
+    new THREE.MeshBasicMaterial({color: col}));
+  b.position.set(x, 2.53, 0); truck.add(b);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTex, color: col, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0}));
+  sp.position.set(x, 2.6, 0); sp.scale.setScalar(3.2); truck.add(sp);
+  STROBES.push({sp, col, ph: x});
+}
+const headlight = new THREE.SpotLight(0xffe6bb, 260, 60, 0.5, 0.5, 1.4);
+headlight.position.set(12.5, 1.6, 7.5); headlight.target.position.set(24, 0.4, -2);
+scene.add(headlight); scene.add(headlight.target);
+// ladder: base group at turntable; ladder group aims +Y toward the tip
+const ladderBase = new THREE.Group(); ladderBase.position.set(5.2, 3.35, 9.2); scene.add(ladderBase);
+const ladder = new THREE.Group(); ladderBase.add(ladder);
+const LADDER_LEN = 37;
+const ladderSecs = [];
+{
+  const railM = new THREE.MeshStandardMaterial({color: 0xb9bfc7, roughness: 0.35, metalness: 0.75});
+  const rungM = new THREE.MeshStandardMaterial({color: 0x8f959e, roughness: 0.45, metalness: 0.7});
+  for (let sIdx = 0; sIdx < 3; sIdx++) {
+    const sec = new THREE.Group(); ladder.add(sec); ladderSecs.push(sec);
+    const secLen = LADDER_LEN / 3, wdt = 0.62 - sIdx * 0.07;
+    for (const sx of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, secLen, 0.07), railM);
+      rail.position.set(sx * wdt / 2, secLen / 2, 0); rail.castShadow = true; sec.add(rail);
+      const rail2 = new THREE.Mesh(new THREE.BoxGeometry(0.07, secLen, 0.07), railM);
+      rail2.position.set(sx * wdt / 2, secLen / 2, 0.34); sec.add(rail2);
+    }
+    const nR = Math.floor(secLen / 0.36);
+    for (let i = 0; i <= nR; i++) {
+      const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, wdt, 8), rungM);
+      rung.rotation.z = Math.PI / 2; rung.position.set(0, 0.2 + i * 0.36, 0.17); sec.add(rung);
+    }
+  }
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.8), railM);
+  plat.position.set(0, LADDER_LEN, 0.17); ladder.add(plat);
+}
+// hydrant + cones + street lamps
+{
+  const hydM = new THREE.MeshStandardMaterial({color: 0xb03024, roughness: 0.5, metalness: 0.3});
+  const hyd = new THREE.Group(); hyd.position.set(-13.5, 0, 5.0); scene.add(hyd);
+  const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.85, 12), hydM); hb.position.y = 0.43; hyd.add(hb);
+  const ht = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8), hydM); ht.position.y = 0.92; hyd.add(ht);
+  const coneM = new THREE.MeshStandardMaterial({color: 0xd8541e, roughness: 0.7});
+  for (const [x, z] of [[-3, 12], [1.5, 13.5], [12, 15]]) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.62, 12), coneM);
+    cone.position.set(x, 0.31, z); cone.castShadow = true; scene.add(cone);
+  }
+  const lampM = new THREE.MeshStandardMaterial({color: 0x2c2f36, roughness: 0.6, metalness: 0.5});
+  for (const [x, z] of [[-16, 13], [20, 14]]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 5.6, 8), lampM);
+    pole.position.set(x, 2.8, z); scene.add(pole);
+    const headB = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshBasicMaterial({color: 0xffd9a0}));
+    headB.position.set(x, 5.65, z); scene.add(headB);
+    const pl = new THREE.PointLight(0xffc98a, 42, 20, 1.9); pl.position.set(x, 5.4, z); scene.add(pl);
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTex, color: 0xffc98a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5}));
+    gl.position.set(x, 5.65, z); gl.scale.setScalar(2.6); scene.add(gl);
+  }
+}
+
+/* ================= CHARACTER ENGINE — L1 youngman identity + L15 pose engine =================
+   Identity block: warships V3.4 film build (kit charparts/rig source se).
+   Pose engine: warships V4/V5 L15 port (v4_block lineage) — acts, IK,
+   speak face, jointed buildFigureV4. Fire dress + child = is topic ke
+   additions, engine ke neeche. */
+let CREW_TOTAL = 0;
+/* V3.4 CHARACTER IDENTITY FIX (film build only — the proof build keeps
+   the stock capsule figures). Abid rejected V3.3's generic round-head
+   sailors ("Mera L1 wala corector maine kaha na"): the character is a
+   SPECIFIC person — the kit's YOUNGMAN, extracted from the L1 kit
+   source (code/src/engine/chars/charparts.ts LOOKS.youngman +
+   SHAPES.youngman, chars/rig.tsx face rig). Identity, from source:
+   - head = the kit ball (SK RX 0.258 / RY 0.252) filled FACE '#fdf9f6'
+     — every kit head is an unlit near-white ball; the youngman's skin
+     '#f0d2b6' shows only on neck + ears. Deep ink outline #241726 as
+     an inverted-hull shell on head + torso (as V3.3).
+   - hair '#2a1f1a', style 'slick': the kit's own canvas paths
+     (hairFront2 no-hat fringe + hairSideBack + back cap) sampled to
+     polylines; the 3D shell's hairline IS those paths — off-centre
+     parting notch at u=-0.30, fringe swooping to a pointed lock at
+     the right temple, pointed lock left of the part, nape point at
+     the back — so front / 3-4 / profile / back all read HAIR.
+   - face = the kit's drawing on a canvas texture at the rig offsets:
+     'dot' eyes (ink ovals 0.019 x 0.027 at +-0.075 + white
+     catchlights), 'flat' brows (tapered wedge brushes, inner +-0.022
+     to outer +-0.134), 'line' mouth (small asymmetric brush), cheek
+     tint (radial gradients at +-0.128, -0.058). The kit front face
+     draws NO nose (verified in source) — none here either.
+   - NO CAPS ANYWHERE (they are what killed V3.3): role stays on the
+     body — navy / darker officer navy, headset + epaulettes + belt
+     from dressFigureV3. Turret crews keep the grey helmet OVER the
+     hair (distant figures only, per the brief's exception).
+   Figure footprint stays 1.75 m at the same stations; head centre
+   1.515, shoulders 1.21, torso r 0.19 centred 0.95. */
+const L1_INK = 0x241726;
+const inkMatL1 = new THREE.MeshBasicMaterial({color: L1_INK});
+const inkShellMatL1 = new THREE.MeshBasicMaterial({color: L1_INK, side: THREE.BackSide});
+const ymSkinMat = new THREE.MeshLambertMaterial({color: 0xf0d2b6}); // youngman skin — neck + ears only; the face itself is FACE white
+const lambertL1 = c => new THREE.MeshLambertMaterial({color: c});
+const CREW_MAT = {
+  jacket: lambertL1(0x2a3d66),
+  officer: lambertL1(0x16233c),
+  trousers: lambertL1(0x1a2438),
+  helmet: lambertL1(0x3a4249),
+  boot: lambertL1(0x101216),
+};
+/* --- the youngman's face, drawn once on a 2048x1024 equirect canvas
+   (sphere UV: front +z sits at u 0.25, equator at v 0.5). Head-local
+   metres (x right, y up, head centre = origin) map to px via S. --- */
+const faceTexL1 = (() => {
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1024;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#fdf9f6'; g.fillRect(0, 0, 2048, 1024);
+  const S = 1316, FX = fx => 512 + fx * S, FY = fy => 512 - fy * S, INK = '#241726';
+  const brush = (x0, y0, cx, cy, x1, y1, w0, wm, w1) => { // the kit's brush(): tapered quadratic ribbon
+    const P = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return [a * x0 + b * cx + c * x1, a * y0 + b * cy + c * y1]; };
+    const W = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return (a * w0 + b * wm + c * w1) * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, t))); };
+    const N = 18, L = [], R = [];
+    for (let i = 0; i <= N; i++) { const t = i / N, p = P(t), p2 = P(Math.min(1, t + 0.02)); let dx = p2[0] - p[0], dy = p2[1] - p[1]; const m = Math.hypot(dx, dy) || 1; const w = W(t) / 2; L.push([p[0] - dy / m * w, p[1] + dx / m * w]); R.push([p[0] + dy / m * w, p[1] - dx / m * w]); }
+    g.fillStyle = INK; g.beginPath(); g.moveTo(L[0][0], L[0][1]);
+    for (let i = 1; i <= N; i++) g.lineTo(L[i][0], L[i][1]);
+    for (let i = N; i >= 0; i--) g.lineTo(R[i][0], R[i][1]);
+    g.closePath(); g.fill();
+  };
+  for (const sx of [-1, 1]) { // cheek tint (kit cheekTex, resting warmth)
+    g.save(); g.translate(FX(sx * 0.128), FY(-0.058)); g.scale(1, 0.020 / 0.033);
+    const rg = g.createRadialGradient(0, 0, 0, 0, 0, 0.033 * S);
+    rg.addColorStop(0, 'rgba(238,128,110,0.22)'); rg.addColorStop(0.55, 'rgba(232,112,96,0.10)'); rg.addColorStop(1, 'rgba(228,104,92,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(0, 0, 0.033 * S, 0, Math.PI * 2); g.fill(); g.restore();
+  }
+  for (const sx of [-1, 1]) { // 'dot' eyes + catchlights (kit eyesTex)
+    g.fillStyle = INK; g.beginPath(); g.ellipse(FX(sx * 0.075), FY(-0.004), 0.019 * S, 0.027 * S, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(FX(sx * 0.075 - 0.006), FY(0.006), 0.0055 * S, 0, Math.PI * 2); g.fill();
+  }
+  for (const sx of [-1, 1]) brush(FX(sx * 0.022), FY(0.056), FX(sx * 0.078), FY(0.070), FX(sx * 0.134), FY(0.070), 0.029 * S, 0.026 * S, 0.011 * S); // 'flat' brows (kit browsTex)
+  brush(FX(-0.024), FY(-0.117), FX(0.004), FY(-0.120), FX(0.030), FY(-0.107), 0.004 * S, 0.0105 * S, 0.005 * S); // 'line' mouth (kit mouthTex)
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
+  return tx;
+})();
+const faceMatL1 = new THREE.MeshLambertMaterial({map: faceTexL1});
+const hairMatL1 = new THREE.MeshLambertMaterial({color: 0x2a1f1a}); // youngman hair '#2a1f1a'
+/* --- hair shell: the kit's slick-hair paths as a 3D hairline.
+   FRINGE_PTS / BACK_PTS are the kit canvas paths (units of head radii,
+   y DOWN) sampled to polylines sorted by decreasing x. For azimuth phi
+   (0 = front/+z), u = sin(phi) picks the hairline height H(u) from the
+   fringe (front) or the back cap (back), blended across the side
+   meridians where the kit's side view sweeps down to the nape; the
+   shell then runs from the pole to thetaMax = acos(-H). --- */
+function samplePath(start, segs) {
+  const pts = [start.slice()]; let cur = start;
+  for (const s of segs) { const steps = 14;
+    if (s.length === 2) { for (let i = 1; i <= steps; i++) pts.push([cur[0] + (s[0] - cur[0]) * i / steps, cur[1] + (s[1] - cur[1]) * i / steps]); cur = s; }
+    else { for (let i = 1; i <= steps; i++) { const t = i / steps, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; pts.push([a * cur[0] + b * s[0] + c * s[2], a * cur[1] + b * s[1] + c * s[3]]); } cur = [s[2], s[3]]; } }
+  return pts;
+}
+const FRINGE_PTS = samplePath([0.99, -0.04], [[0.90, -0.28, 0.80, -0.44], [0.35, -0.42, -0.14, -0.68], [-0.30, -0.84], [-0.40, -0.68, -0.52, -0.55], [-0.66, -0.70, -0.84, -0.58], [-0.92, -0.33, -1.00, -0.02]]);
+const BACK_PTS = samplePath([1.03, 0.05], [[0.60, 0.64, 0.12, 0.70], [0.00, 0.78], [-0.12, 0.70], [-0.60, 0.64, -1.00, 0.40]]);
+function hairlineAt(pts, u) {
+  if (u >= pts[0][0]) return pts[0][1];
+  for (let i = 0; i < pts.length - 1; i++) { const A = pts[i], B = pts[i + 1]; if (u <= A[0] && u >= B[0]) { const t = (A[0] - u) / ((A[0] - B[0]) || 1e-6); return A[1] + (B[1] - A[1]) * t; } }
+  return pts[pts.length - 1][1];
+}
+function hairThetaMax(phi) {
+  const u = Math.sin(phi), fr = Math.cos(phi);
+  const hf = hairlineAt(FRINGE_PTS, u), hb = hairlineAt(BACK_PTS, u);
+  let H = fr >= 0.3 ? hf : fr <= -0.3 ? hb : hb + (hf - hb) * ((fr + 0.3) / 0.6);
+  H = Math.max(-0.97, Math.min(0.85, H + 0.015));
+  return Math.acos(Math.max(-1, Math.min(1, -H)));
+}
+function hairGeo(a, b, c) { // ellipsoid shell radii = head radii x 1.05
+  const NA = 72, NR = 9, pos = [0, b, 0], idx = [], rings = [];
+  for (let j = 1; j <= NR + 1; j++) { rings.push(pos.length / 3);
+    for (let i = 0; i < NA; i++) { const phi = i / NA * Math.PI * 2, tm = hairThetaMax(phi);
+      const tuck = j === NR + 1, th = tuck ? tm + 0.03 : tm * Math.pow(j / NR, 0.92), st = Math.sin(th), k = tuck ? 0.99 : 1;
+      pos.push(a * k * st * Math.sin(phi), b * k * Math.cos(th), c * k * st * Math.cos(phi)); } }
+  for (let i = 0; i < NA; i++) { const n = (i + 1) % NA; idx.push(0, rings[0] + i, rings[0] + n); }
+  for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) { const n = (i + 1) % NA, A = rings[j] + i, B = rings[j] + n, C = rings[j + 1] + i, D = rings[j + 1] + n; idx.push(A, C, B, B, C, D); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  return geo;
+}
+const hairGeoCrew = hairGeo(0.2678, 0.252, 0.2599);
+const hairGeoPilot = hairGeo(0.2305, 0.2168, 0.2237);
+function addYoungmanHead(hg, hair) { // hair shell + its ink rim onto a head group
+  hg.add(new THREE.Mesh(hair, hairMatL1));
+  const hs = new THREE.Mesh(hair, inkShellMatL1); hs.scale.setScalar(1.022); hg.add(hs);
+}
+const legGeo = new THREE.CapsuleGeometry(0.075, 0.42, 3, 10);
+const torsoGeo = new THREE.CapsuleGeometry(0.19, 0.32, 4, 12);
+const headGeo = new THREE.SphereGeometry(0.25, 24, 18);
+const armGeo = new THREE.CapsuleGeometry(0.058, 0.44, 3, 10); armGeo.translate(0, -0.278, 0); // pivot at shoulder
+const earGeoL1 = new THREE.SphereGeometry(0.042, 10, 8);
+const HEAD_Y_L1 = 1.515;
+function buildFigure(pose = 'stand', opts = {}) {
+  const f = new THREE.Group();
+  rnd(); // V3.4: was V3.3's per-figure skin pick — the call stays so the seeded rnd sequence (and every downstream prop placement) is unchanged; the cast is now ONE person, the youngman
+  const cloth = opts.officer ? CREW_MAT.officer : CREW_MAT.jacket;
+  for (const sx of [-1, 1]) { // legs + boots
+    const leg = new THREE.Mesh(legGeo, CREW_MAT.trousers); leg.position.set(sx * 0.095, 0.36, 0); f.add(leg);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.27), CREW_MAT.boot); boot.position.set(sx * 0.095, 0.035, 0.05); f.add(boot);
+  }
+  const torso = new THREE.Mesh(torsoGeo, cloth); torso.scale.set(1, 1, 0.82); torso.position.y = 0.95; f.add(torso);
+  const torsoShell = new THREE.Mesh(torsoGeo, inkShellMatL1); torsoShell.scale.set(1.055, 1.045, 0.875); torsoShell.position.y = 0.95; f.add(torsoShell);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.14, 10), ymSkinMat); neck.position.y = 1.315; f.add(neck);
+  const hg = new THREE.Group(); hg.position.y = HEAD_Y_L1; f.add(hg);
+  const head = new THREE.Mesh(headGeo, faceMatL1); head.scale.set(1.02, 0.96, 0.99); hg.add(head);
+  const shell = new THREE.Mesh(headGeo, inkShellMatL1); shell.scale.set(1.081, 1.018, 1.049); hg.add(shell);
+  addYoungmanHead(hg, hairGeoCrew);
+  for (const sx of [-1, 1]) { // ears: youngman skin, just below the hairline (kit side ear)
+    const ear = new THREE.Mesh(earGeoL1, ymSkinMat); ear.scale.set(0.45, 1, 0.72); ear.position.set(sx * 0.248, -0.028, -0.040); hg.add(ear);
+  }
+  if (opts.helmet) { // turret-crew helmet OVER the hair (distant figures only)
+    const hm = new THREE.Mesh(new THREE.SphereGeometry(0.272, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), CREW_MAT.helmet);
+    hm.scale.set(1.02, 0.96, 0.99); hm.position.y = 0.015; hg.add(hm);
+  }
+  const arm = (side, rx, rz) => {
+    const grp = new THREE.Group(); grp.position.set(side * 0.225, 1.21, 0);
+    grp.add(new THREE.Mesh(armGeo, cloth)); grp.rotation.set(rx, 0, rz); f.add(grp);
+  };
+  if (pose === 'point') { arm(1, -2.2, 0); arm(-1, 0.06, -0.12); }            // right arm up at the jets
+  else if (pose === 'binoculars') { arm(1, -2.35, 0.45); arm(-1, -2.35, -0.45);
+    const bin = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.08, 0.09), CREW_MAT.boot); bin.position.set(0, HEAD_Y_L1 + 0.03, 0.225); f.add(bin); }
+  else if (pose === 'rail') { arm(1, -0.75, 0.10); arm(-1, -0.75, -0.10); }   // both hands toward the rail
+  else { arm(1, 0.06, 0.12); arm(-1, 0.06, -0.12); }                          // stand at station
+  f.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  CREW_TOTAL++;
+  return f;
+}
+
+
+const V4_SC = 1.304;                  // kit -> film metre scale (spec §2)
+const v4hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const v4pos = x => Math.max(0, x);
+const v4sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+const v4backOut = x => { const c = 1.9; x = Math.max(0, Math.min(1, x)); const u = x - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
+const V4_TAU = Math.PI * 2;
+/* film figure segment lengths (m) — the V3.4 body's approved proportions */
+const V4_T = 0.30, V4_S = 0.27, V4_FH = 0.075, V4_LEG = V4_T + V4_S + V4_FH; // leg drop 0.645
+const V4_UA = 0.28, V4_FA = 0.26;                                            // arm reach 0.54 (spec §10: UA 0.28 / FA 0.26 at 1.75 m)
+const V4_SX = 0.225, V4_SY = 0.565;                                          // shoulder offset rel torso origin (hip height)
+
+/* ================= FIREFIGHTER DRESS (is topic ke additions) =================
+   Turnout coat: gehra brown-black canvas + do horizontal reflective
+   silver-lime bands (capsule UV par horizontal = shareer ke gird band).
+   Helmet: cap + brim, rang figure ke hisaab se (F1 safed, F2/F3 peela).
+   SCBA: peeth par box + cylinder. Dastane: gehray rang ke haath. */
+const turnoutTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#35302a'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${20+Math.random()*40|0},${18+Math.random()*34|0},${14+Math.random()*26|0},0.25)`; g.fillRect(Math.random()*w, Math.random()*h, 2, 2); }
+  for (const y0 of [0.30, 0.62]) {
+    g.fillStyle = '#c8cdd2'; g.fillRect(0, y0*h, w, 0.055*h);
+    g.fillStyle = '#d8e14a'; g.fillRect(0, (y0+0.055)*h, w, 0.028*h);
+    g.fillStyle = '#c8cdd2'; g.fillRect(0, (y0+0.083)*h, w, 0.02*h);
+  }
+});
+const turnoutMat = new THREE.MeshStandardMaterial({map: turnoutTex, roughness: 0.85, metalness: 0.05});
+const turnoutDarkMat = new THREE.MeshStandardMaterial({color: 0x23211e, roughness: 0.92});
+const gloveMat = new THREE.MeshStandardMaterial({color: 0x2b2622, roughness: 0.95});
+const scbaMat = new THREE.MeshStandardMaterial({color: 0x3c4147, roughness: 0.5, metalness: 0.55});
+const scbaTankMat = new THREE.MeshStandardMaterial({color: 0x9aa2ab, roughness: 0.3, metalness: 0.8});
+function fireHelmet(fig, colHex) {
+  const mat = new THREE.MeshStandardMaterial({color: colHex, roughness: 0.35, metalness: 0.1});
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.285, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.64), mat);
+  cap.scale.set(1.02, 0.96, 0.99); cap.position.y = 0.02; fig.head.add(cap);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.36, 0.028, 24), mat);
+  brim.position.y = 0.045; fig.head.add(brim);
+  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.02),
+    new THREE.MeshStandardMaterial({color: 0xd8b13a, roughness: 0.4, metalness: 0.4}));
+  shield.position.set(0, 0.10, 0.262); fig.head.add(shield);
+  fig.head.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
+
+/* ---------------- pose record + blending (spec §2/§8) ---------------- */
+function v4PoseBase() {
+  return { x: 0, y: 0, lean: 0, tilt: 0, tsy: 1, sh: 0, hd: 0, hy: 0,
+           turn: 0, look: 0, lookY: 0, brow: 0,
+           aL: [0.09, 0.08, 0], aR: [0.09, 0.08, 0],       // [shoulder, elbow, wrist] kit angles
+           lL: [0, -0.05, 0, 0], lR: [0, -0.05, 0, 0],     // [hip, knee, ankle, lift] kit angles
+           hL: 'fist', hR: 'fist', cheek: 0.12, jaw: 0, vis: 'M', open: 0,
+           qL: null, qR: null };                            // optional torso-space arm quats {sh, el}
+}
+function v4Blend(a, b, w) {
+  const P = v4PoseBase();
+  const L = (u, v) => u + (v - u) * w;
+  for (const k of ['x', 'y', 'lean', 'tilt', 'tsy', 'sh', 'hd', 'hy', 'turn', 'look', 'lookY', 'brow', 'cheek', 'jaw', 'open']) P[k] = L(a[k], b[k]);
+  for (const k of ['aL', 'aR', 'lL', 'lR']) for (let i = 0; i < a[k].length; i++) P[k][i] = L(a[k][i], b[k][i]);
+  P.vis = w < 0.5 ? a.vis : b.vis; P.hL = w < 0.5 ? a.hL : b.hL; P.hR = w < 0.5 ? a.hR : b.hR;
+  const sq = (qa, qb) => (!qa && !qb) ? null : (!qa || !qb || w < 0.5) ? (w < 0.5 ? (qa || qb) : (qb || qa)) : { sh: qa.sh.clone().slerp(qb.sh, w), el: qa.el.clone().slerp(qb.el, w) };
+  P.qL = sq(a.qL, b.qL); P.qR = sq(a.qR, b.qR);
+  return P;
+}
+/* blink (spec §4): hashed period 78-142 f, 3 f long, ~35% double-blink at f6-8 */
+function v4Blink(fig, f) {
+  const per = 78 + Math.floor(v4hash(fig.seed * 13.7) * 64);
+  const cyc = Math.floor(f / per), ph = f - cyc * per;
+  if (ph <= 2) return ph === 1 ? 1 : 0.6;
+  if (v4hash(fig.seed * 17.3 + cyc * 3.1) < 0.35 && ph >= 6 && ph <= 8) return ph === 7 ? 1 : 0.6;
+  if (fig.blinkF && fig.blinkF.includes(f)) return 1;
+  return 0;
+}
+
+/* ---------------- actions (spec §3/§4/§5/§8 — numbers verbatim) ---------------- */
+function v4ActIdle(P, f, fig, prm) {
+  const t = f / 30, s = fig.seed;
+  const bs = (prm && prm.breathScale != null) ? prm.breathScale : 1; // V5: breathScale prm (§3.3: 0.35 held breath L10, 1.4 post-blast settle)
+  const br = Math.sin(V4_TAU * t / 3.3 + s);
+  P.tsy = 1 + 0.014 * bs * br; P.sh = 0.005 * bs * br; P.hy = 0.004 * bs * br;
+  const ws = Math.sin(V4_TAU * t / 6.4 + s * 1.3);
+  P.x = 0.01 * ws * (bs < 1 ? bs : 1); P.tilt = -0.02 * ws * (bs < 1 ? bs : 1); // held breath halves the weight shift too (§2 L10)
+  P.hd = 0.03 * Math.sin(V4_TAU * t / 4.7 + s * 1.7) + 0.02 * ws;
+  const la = Math.sin(V4_TAU * t / 3.3 + s - 0.7);
+  P.aL = [0.09 + 0.02 * la, 0.08 + 0.02 * la, 0]; P.aR = [0.09 + 0.02 * la, 0.08 + 0.02 * la, 0];
+  const blk = Math.floor(f / 70), u = v4sm((f - blk * 70) / 10);
+  const tgt = b => v4hash(fig.seed * 7.7 + b * 3.3) > 0.5 ? (v4hash(fig.seed * 9.1 + b * 5.7) - 0.5) * 0.8 : 0;
+  P.look = tgt(blk - 1) + (tgt(blk) - tgt(blk - 1)) * u;
+  P.cheek = 0.12; P.vis = 'M'; P.open = 0;
+  return P;
+}
+function v4LegSide(ph, amp) { // spec §3 side view: [thigh, knee, ankle]
+  const sw = v4pos(Math.cos(ph));
+  return [0.44 * amp * Math.sin(ph), -(0.05 + 0.9 * sw * sw), -0.45 * v4pos(-Math.sin(ph)) * v4pos(Math.cos(ph) + 0.2)];
+}
+function v4ActWalk(P, f, fig, prm) {
+  const pace = (prm && prm.pace) || 1.45, amp = (prm && prm.amp) || 1;
+  const t = f / 30, ph = V4_TAU * pace * t + fig.seed * 2;
+  const l1 = v4LegSide(ph, amp), l2 = v4LegSide(ph + Math.PI, amp);
+  P.lL = [l1[0], l1[1], l1[2], 0]; P.lR = [l2[0], l2[1], l2[2], 0];
+  const ad = (prm && prm.armDamp != null) ? prm.armDamp : 1; // V5: armDamp — final-segment swing damping (risk R3: a man reaching for the rail stops swinging that arm)
+  P.aL = [-0.55 * amp * ad * Math.sin(ph - 0.3), 0.18 + 0.45 * v4pos(-Math.sin(ph - 0.7)), 0]; // counter-swing (kit: arms oppose same-side leg)
+  P.aR = [-0.55 * amp * ad * Math.sin(ph + Math.PI - 0.3), 0.18 + 0.45 * v4pos(Math.sin(ph - 0.7)), 0];
+  P.lean = 0.06 * amp + ((prm && prm.leanAdd) || 0); // V5: leanAdd prm (run +0.09, brisk +0.03)
+  P.y = 0.014 * amp * v4pos(Math.cos(2 * ph));                       // hip bob, DOUBLE frequency
+  P.hy = -0.006 * Math.cos(2 * ph - 0.8);
+  P.tsy = 1 + 0.018 * Math.cos(2 * ph + 0.4);
+  P.hd = -0.035 * Math.sin(2 * ph - 0.9) + 0.012 * Math.sin(2 * ph - 1.5); // head roll + hat-lag channel (no hat: hair/head lag)
+  P.x = 0.018 * Math.sin(ph); P.tilt = -0.035 * Math.sin(ph);
+  P.cheek = 0.12 + 0.09 * v4pos(Math.sin(V4_TAU * pace * t * 2 + fig.seed));
+  P.vis = 'M'; P.open = 0;
+  return P;
+}
+/* --- visemes from the REAL word table (spec §5) --- */
+const V4_VIS_OPEN = { M: 0, E: 0.45, A: 0.85, O: 0.65 };
+function v4VisAt(words, lt, fi) { // -> [vis, openness] at line-local time lt
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (lt >= w[1] && lt < w[2]) {
+      const u = (lt - w[1]) / Math.max(0.01, w[2] - w[1]);
+      if (u > 0.88) return ['M', 0];
+      const h1 = v4hash(fi * 3.9 + i * 7.7), h2 = v4hash(fi * 5.3 + i * 9.1);
+      const vis = u < 1 / 3 ? (h1 > 0.5 ? 'A' : 'E') : u < 2 / 3 ? (h2 > 0.5 ? 'O' : 'A') : (h1 > 0.5 ? 'E' : 'A');
+      return [vis, V4_VIS_OPEN[vis]];
+    }
+  }
+  return ['M', 0];
+}
+function v4SpeechOpen(words, lt, fi) { // triangular +-2 frame average (weights 3-|d|)
+  let s = 0;
+  for (let d = -2; d <= 2; d++) s += (3 - Math.abs(d)) * v4VisAt(words, lt + d / 30, fi)[1];
+  return s / 9;
+}
+const V4_GESTURES = [[0.35, 1.3], [0.65, 1.75], [0.25, 0.8], [0.5, 1.05], [0.8, 2.0], [0.4, 1.55]]; // spec §5 table G
+function v4ActTalk(P, f, fig, prm) {
+  const q = f - prm.at;                                   // frames since the line started
+  const lt = f / 30 - prm.t0;                             // line-local seconds
+  const emo = prm.emo || 0.9, s = fig.seed;
+  const gBlock = prm.gBlock || 16;                        // V5: gesture block length prm (§4.2: 16 calm / 8 FIRE)
+  const blk = Math.floor(q / gBlock), bt = (q - blk * gBlock) / gBlock;
+  const gTab = prm.gSet ? prm.gSet.map(i => V4_GESTURES[i]) : V4_GESTURES; // V5: gSet = index list into the stock table (table itself never edited)
+  const gAt = b => gTab[Math.floor(v4hash(s * 3.1 + b * 7.7) * gTab.length) % gTab.length];
+  const gp = gAt(blk - 1), gc = gAt(blk), e = v4backOut(bt * 2.4);
+  if (!prm.noGest) {                                      // V5: noGest — pilot's arms stay on stick+throttle (§2 L8/L14)
+    P.aR = [gp[0] + (gc[0] - gp[0]) * e, gp[1] + (gc[1] - gp[1]) * e, 0]; P.hR = 'open';
+    if (Math.sin(q * 0.11) > 0.3) { P.qL = v4HipHand(-1); P.hL = 'fist'; }  // left hand on hip (IK pose, spec §5/§6)
+    else { P.aL = [0.2 + 0.15 * v4pos(Math.sin(q * 0.17)), 0.6 + 0.6 * v4pos(Math.sin(q * 0.17)), 0]; P.hL = 'open'; }
+  }
+  P.tilt = 0.02 * Math.sin(q * 0.09);
+  const [vis, ] = v4VisAt(prm.words, lt, s);
+  const open = v4SpeechOpen(prm.words, lt, s);
+  P.vis = vis; P.open = open;
+  P.cheek = Math.min(1.8, (0.12 + 0.22 + 0.55 * open) * (1 + 0.85 * emo));
+  P.jaw = 0.011 * open * (1 + 0.9 * emo);
+  P.hd = 0.028 * Math.sin(f * 0.37 + s) * (0.4 + open);
+  P.hy = 0.006 * open;
+  P.brow = 0.012 * Math.pow(v4pos(Math.sin(f * 0.21 + s)), 3) * (1 + 1.2 * emo);
+  P.tsy = 1 + 0.014 * Math.sin(V4_TAU * (f / 30) / 3.3 + s);
+  return P;
+}
+/* --- the rest of the spec §8 subset (film build; compact, numbers from the table) --- */
+function v4ActPoint(P, f, fig, prm) {
+  const lf = f - prm.at, e = v4backOut(lf / 9);
+  P.aR = [1.52 * e, 0.12, 0]; P.hR = 'point';
+  if (!(prm && prm.keepGripL)) P.qL = v4HipHand(-1);   // V5: keepGripL — left hand STAYS on the rail (film block's grip overlay owns it); stock hip-hand suppressed
+  if (prm && prm.legs) { P.lL = prm.legs[0].slice(); P.lR = prm.legs[1].slice(); } // V5: leg-target prm (L11 brace stance, both triples sum to 0)
+  if (prm && prm.lean != null) P.lean = prm.lean;
+  if (prm && prm.tsy != null) P.tsy = prm.tsy;
+  P.turn = 0.25; P.look = 0.8; P.brow = 0.008;
+  P.aR[0] += 0.07 * Math.pow(v4pos(Math.sin(f * 0.26 + fig.seed)), 6) * e; // jab
+  P.cheek = 0.30; return P;
+}
+function v4ActPresent(P, f, fig) {
+  const w = 0.08 * Math.sin(f * 0.18);
+  P.aL = [1.05 - w, 0.5, 0.2]; P.aR = [1.05 + w, 0.5, 0.2]; P.hL = P.hR = 'open';
+  P.tsy = 1.02; P.cheek = 0.45; return P;
+}
+function v4ActProud(P, f, fig) {
+  P.qL = v4HipHand(-1); P.qR = v4HipHand(1);
+  P.tsy = 1.03 + 0.01 * Math.sin(V4_TAU * (f / 30) / 1.3 + fig.seed); P.hd = 0.06; P.cheek = 0.40; return P;
+}
+function v4ActCross(P, f, fig, prm) {
+  const e = v4sm((f - prm.at) / 8);
+  P.qL = v4TorsoIK(-1, 0.12, 0.30, 0.15, [-0.4, -1, 0.15]); P.qR = v4TorsoIK(1, -0.10, 0.25, 0.17, [0.4, -1, 0.15]);
+  if (e < 1) { const I = v4ActIdle(v4PoseBase(), f, fig); const B = v4Blend(I, P, e); P.aL = B.aL; P.aR = B.aR; P.qL = B.qL; P.qR = B.qR; }
+  const tap = 0.07 * Math.pow(v4pos(Math.sin(f * 0.55)), 2); // impatient foot tap
+  P.lR = [0, -0.05, 0, tap]; P.cheek = 0.35; return P;
+}
+function v4ActShrug(P, f, fig, prm) {
+  const lf = (f - prm.at) % 40, k = Math.sin(Math.PI * Math.min(1, lf / 20));
+  P.sh = 0.045 * k; P.hy = -0.03 * k;
+  P.aL = [0.35 + 0.3 * k, 0.4 + 1.0 * k, 0]; P.aR = [0.35 + 0.3 * k, 0.4 + 1.0 * k, 0]; P.hL = P.hR = 'open';
+  P.brow = 0.02 * k; P.cheek = 0.20; return P;
+}
+function v4ActCheer(P, f, fig) {
+  const w = 0.12 * Math.sin(f * 0.4 + fig.seed);
+  P.aL = [2.5 - w, 0.3, 0]; P.aR = [2.5 + w, 0.3, 0]; P.hL = P.hR = 'open';
+  P.y = 0.02 * Math.abs(Math.sin(f * 0.4)); P.cheek = 0.65; return P;
+}
+function v4ActThink(P, f, fig) {
+  P.qR = v4TorsoIK(1, 0.05, 0.665, 0.10, [0.3, -0.4, -1]); // hand to chin (torso-space target, chin at rel y 0.665)
+  P.qL = v4TorsoIK(-1, -0.12, 0.28, 0.14, [-0.4, -1, 0.1]); // other arm folded
+  P.look = 0.7; P.lookY = 0.5; P.cheek = 0.20; return P;
+}
+/* ================= V5 NEW ACTS (ANIMATION_NOTES §2/§7.2 — pure functions of frame) ================= */
+/* Binoculars watch (L4): both arms torso-IK to the prop at the eyes; braced
+   stance (both triples sum to 0 -> feet flat); head turn/look come from prm
+   (the film block overrides them per frame with the jet-gaze curve). */
+function v4ActBinoc(P, f, fig, prm) {
+  P.qL = v4TorsoIK(-1, -0.085, 1.03, 0.19, [-0.4, -1, 0.15]);
+  P.qR = v4TorsoIK(1, 0.085, 1.03, 0.19, [0.4, -1, 0.15]);   // EYE height (smoke round 1: y 0.60 sat at the chin and the prop read as a phone)
+  P.hL = 'fist'; P.hR = 'fist';                            // holding the prop — the object shapes the hand
+  P.lL = [0.14, -0.22, 0.08, 0]; P.lR = [-0.16, -0.20, 0.36, 0];
+  P.lean = 0.05; P.cheek = 0.12;
+  if (prm && prm.turn != null) P.turn = prm.turn;
+  if (prm && prm.look != null) P.look = prm.look;
+  return P;
+}
+/* Flinch (L7 depth 0.76 / L15 depth 1.0 / L12 turret braces depth 0.6):
+   crouch targets are the L15 blast triple scaled by depth — at depth 0.76
+   they land on the L7 numbers ([0.42,-0.72,0.30], lean 0.29). Feet flat:
+   hip+knee+ankle = 0 at every depth. Grip-tighten is NOT animated here —
+   the film block holds grip k = 1 so the IK pins the hands while the
+   pelvis drop loads the arms (§2 L7). */
+function v4ActFlinch(P, f, fig, prm) {
+  const d = (prm && prm.depth != null) ? prm.depth : 1;
+  P.lL = [0.55 * d, -0.95 * d, 0.40 * d, 0]; P.lR = [0.55 * d, -0.95 * d, 0.40 * d, 0];
+  P.lean = 0.38 * d; P.tilt = 0.05 * d;
+  P.hy = -0.025 * d; P.hd = 0.15 * d; P.lookY = 0.7 * d;   // head duck, face tucks down
+  P.sh = 0.015 * d;                                        // shoulders lift into the hunch
+  P.cheek = 0.32; P.brow = 0.02;                           // shock/surprise register
+  return P;
+}
+/* Stick work (pilot, L8/L13/L14): seated base (feet flat ON THE PEDALS —
+   pelvis solve bypassed by staging, §3.4); right hand IK to the stick top
+   on a MOVING torso-space target; left hand on the throttle; head hunts
+   in 20 f look blocks. The computed stick target is exported on
+   P.stickTx/P.stickTz so the film block tilts the stick PROP from the
+   same numbers (risk R8: one source, hand and stick move as one). */
+function v5StickTarget(f, fig, prm) {
+  const seed = fig.seed;
+  const fm = (prm && prm.freqMul) || 1;                   // L13: correction rate x2, amplitude +-0.06 (§2 L13)
+  const ax = fm > 1 ? 0.06 : 0.045, az = fm > 1 ? 0.06 : 0.05;
+  let tx = 0.10 + ax * Math.sin(f * 0.31 * fm + seed);
+  let tz = 0.26 + az * Math.sin(f * 0.23 * fm + seed * 1.7);
+  const amp = (prm && prm.oscAmp) || 1;
+  tx = 0.10 + (tx - 0.10) * amp; tz = 0.26 + (tz - 0.26) * amp;
+  if (prm && prm.jinks) for (const jf of prm.jinks) {      // hard corrections: target snaps over 3 f (v4sm-shaped)
+    const u = (f - jf) / 3;
+    if (u > 0 && u < 1.6) tx += 0.07 * Math.sin(Math.PI * Math.min(1, u)) * (jf % 2 ? -1 : 1);
+  }
+  return [tx, tz];
+}
+function v4ActStick(P, f, fig, prm) {
+  prm = prm || {};
+  P.lL = [1.25, -1.20, -0.05, 0]; P.lR = [1.25, -1.20, -0.05, 0]; // seated, soles flat on the pedal faces (sum = 0)
+  P.lean = 0.14;                                          // hunched into the stick
+  P.tsy = 1 + 0.014 * Math.sin(V4_TAU * (f / 30) / 2.2 + fig.seed); // adrenaline breath: idle 3.3 s period at 1.5x rate
+  const [tx, tz] = v5StickTarget(f, fig, prm);
+  P.stickTx = tx; P.stickTz = tz;
+  P.qR = v4TorsoIK(1, tx, 0.18, tz, [0.35, -0.15, -1]); P.hR = 'fist';
+  let ltz = 0.18;
+  if (prm.surgeAt != null) { const u = v4sm((f - prm.surgeAt) / 5); ltz = 0.18 + 0.04 * u; } // throttle surge (push-forward at the anchor word)
+  P.qL = v4TorsoIK(-1, -0.24, 0.22, ltz, [-0.35, -0.15, -1]); P.hL = 'fist';
+  if (prm.headSnapAt != null && f >= prm.headSnapAt) { P.turn = 0; P.look = 0; P.lookY = -0.2; } // flagship acquired: dead ahead, eyes up to the sight
+  else {                                                  // hunt blocks: new look target every 20 f, reached over 6 f (precomputed smooth curve, still pure)
+    const blk = Math.floor(f / 20), u = v4sm((f - blk * 20) / 6);
+    const tg = b => [(v4hash(fig.seed * 11.3 + b * 3.7) - 0.5) * 1.1, (v4hash(fig.seed * 13.9 + b * 5.3) - 0.5) * 1.6];
+    const a = tg(blk - 1), b = tg(blk);
+    P.turn = a[0] + (b[0] - a[0]) * u; P.look = a[1] + (b[1] - a[1]) * u;
+  }
+  P.cheek = 0.30;
+  return P;
+}
+/* Release yank (pilot L14, overlay for the LEFT side): anticipation reach
+   (3 f, hand opens) -> pull down-forward over 4 f with backOut -> hold.
+   v5ReleasePhase is the single timeline source: the act (pose space) and
+   the film block (jet-local arm + handle prop) both read it (risk R8). */
+function v5ReleasePhase(f, atF) {
+  if (f < atF - 3) return { phase: 'throttle', k: 0 };
+  if (f < atF) return { phase: 'reach', k: (f - (atF - 3)) / 3 };
+  if (f < atF + 4) return { phase: 'pull', k: v4backOut((f - atF) / 4) };
+  return { phase: 'hold', k: 1 };
+}
+function v4ActRelease(P, f, fig, prm) {
+  const rp = v5ReleasePhase(f, prm.at);
+  if (rp.phase === 'throttle') { P.qL = v4TorsoIK(-1, -0.24, 0.22, 0.18, [-0.35, -0.15, -1]); P.hL = 'fist'; }
+  else if (rp.phase === 'reach') { const u = rp.k; P.aL = [0.30 + 0.35 * u, 0.30 + 0.35 * u, 0]; P.qL = null; P.hL = 'open'; } // hand lifts off the throttle, fingers open
+  else { const u = Math.min(1, rp.k); P.aL = [0.65 + 0.30 * u, 0.65 - 0.30 * u, 0]; P.qL = null; P.hL = 'fist'; }               // the yank: down-forward, fist closes on the handle
+  if (rp.phase === 'pull' || rp.phase === 'hold') P.lookY = 0.6;   // eyes down at the sight for the pull
+  P.relK = Math.max(0, Math.min(1, rp.k));
+  return P;
+}
+/* Crank (turret crews, L9/L12): both hands IK'd to a handwheel rim, wheel
+   angle one rev / 12 f; hands ride opposite rim points. Crew instances are
+   seed-offset by the caller (choreograph stagger — never in sync). */
+function v4ActCrank(P, f, fig, prm) {
+  const a = V4_TAU * (f / 12) + fig.seed * 2;
+  const cx = 0, cy = 0.30, cz = 0.26, r = 0.16;
+  P.qL = v4TorsoIK(-1, cx + r * Math.sin(a), cy + r * Math.cos(a), cz, [-0.4, -1, 0.15]);
+  P.qR = v4TorsoIK(1, cx + r * Math.sin(a + Math.PI), cy + r * Math.cos(a + Math.PI), cz, [0.4, -1, 0.15]);
+  P.hL = 'fist'; P.hR = 'fist';
+  P.lL = [0.14, -0.22, 0.08, 0]; P.lR = [-0.16, -0.20, 0.36, 0];   // braced stance, feet flat
+  P.lean = 0.10; P.cheek = 0.18;
+  return P;
+}
+const V4_ACTS = { idle: v4ActIdle, walk: v4ActWalk, talk: v4ActTalk, point: v4ActPoint,
+                  present: v4ActPresent, proud: v4ActProud, cross: v4ActCross,
+                  shrug: v4ActShrug, cheer: v4ActCheer, think: v4ActThink,
+                  binoc: v4ActBinoc, flinch: v4ActFlinch, stick: v4ActStick,
+                  release: v4ActRelease, crank: v4ActCrank };
+/* sequence: [startFrame, act, params] triples; cross-fade = the entry's own
+   prm fade (V5 §4.1 vocabulary: 3 reflex / 4 crack / 6 default / 8 calm /
+   10 weight returning), default 6 f smoothstep (spec §8) */
+function v4PoseAt(fig, f) {
+  const seq = fig.seq; let i = 0;
+  for (let k = 0; k < seq.length; k++) if (f >= seq[k][0]) i = k;
+  const cur = V4_ACTS[seq[i][1]](v4PoseBase(), f, fig, Object.assign({}, seq[i][2], { at: seq[i][0] }));
+  let P = cur;
+  const fade = (seq[i][2] && seq[i][2].fade) || 6;
+  if (i > 0 && f - seq[i][0] < fade) {
+    const prev = V4_ACTS[seq[i - 1][1]](v4PoseBase(), f, fig, Object.assign({}, seq[i - 1][2], { at: seq[i - 1][0] }));
+    P = v4Blend(prev, cur, v4sm((f - seq[i][0]) / fade));
+  }
+  P.brow += 0.0035 * Math.sin(f * 0.13 + fig.seed * 2.7);   // brow micro-motion, always (spec §5)
+  P.blink = v4Blink(fig, f);
+  return P;
+}
+/* V5 root-speed law (§1.2): the ONLY root-travel factor, every segment.
+   rootSpeed(pace, amp) = pace * 0.674 * V4_SC * (sin(0.44*amp)/sin(0.44)) */
+function v5RootSpeed(pace, amp) { return pace * 0.674 * V4_SC * (Math.sin(0.44 * amp) / Math.sin(0.44)); }
+
+/* ---------------- 2-bone IK (spec §6) ----------------
+   v4BoneQuat: frame for a bone whose geometry extends -Y, bending in the
+   plane with normal n. v4SolveTri: law-of-cosines elbow solve. */
+function v4BoneQuat(dir, n) {
+  const y = dir.clone().multiplyScalar(-1);
+  let x = new THREE.Vector3().crossVectors(y, n);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0); else x.normalize();
+  const z = new THREE.Vector3().crossVectors(x, y).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
+function v4SolveTri(S, T, L1, L2, pole) {
+  const d0 = T.clone().sub(S);
+  const d = Math.max(0.05, Math.min(L1 + L2 - 0.002, d0.length()));
+  const dir = d0.normalize();
+  const Tc = S.clone().addScaledVector(dir, d);
+  const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  let perp = pole.clone().addScaledVector(dir, -pole.dot(dir));
+  if (perp.lengthSq() < 1e-6) perp = new THREE.Vector3(0, 0, 1).cross(dir);
+  perp.normalize();
+  const E = S.clone().addScaledVector(dir, a).addScaledVector(perp, h);
+  const d1 = E.clone().sub(S).normalize(), d2 = Tc.clone().sub(E).normalize();
+  let n = new THREE.Vector3().crossVectors(d1, d2);
+  if (n.lengthSq() < 1e-6) n.set(1, 0, 0); else n.normalize();
+  return { E, qSh: v4BoneQuat(d1, n), qEl: v4BoneQuat(d2, n) };
+}
+/* authored-pose IK in torso space (hand-on-hip, folded arms, chin) */
+function v4TorsoIK(side, tx, ty, tz, poleArr) {
+  const S = new THREE.Vector3(side * V4_SX, V4_SY, 0);
+  const sol = v4SolveTri(S, new THREE.Vector3(tx, ty, tz), V4_UA, V4_FA, new THREE.Vector3(poleArr[0], poleArr[1], poleArr[2]));
+  return { sh: sol.qSh, el: sol.qSh.clone().invert().multiply(sol.qEl) };
+}
+function v4HipHand(side) { return v4TorsoIK(side, side * 0.24, 0.06, -0.02, [side * 0.35, -0.15, -1]); }
+/* world-space grip IK: slerp shoulder+elbow toward the solved pose by k */
+function v4SolveArmWorld(fig, side, targetW, poleW, k) {
+  const arm = side < 0 ? fig.armL : fig.armR;
+  const S = arm.sh.getWorldPosition(new THREE.Vector3());
+  const sol = v4SolveTri(S, targetW, V4_UA * 1.1, V4_FA * 1.1, poleW); // hero.g scale 1.10 -> world segment lengths
+  const pq = arm.sh.parent.getWorldQuaternion(new THREE.Quaternion());
+  const qShLocal = pq.clone().invert().multiply(sol.qSh);
+  arm.sh.quaternion.slerp(qShLocal, k);
+  const qShWorld = pq.clone().multiply(qShLocal);
+  arm.el.quaternion.slerp(qShWorld.invert().multiply(sol.qEl), k);
+}
+
+/* ---------------- speaking face (spec §10.5: the kit's texture-swap trick) ----------------
+   The captain gets his OWN copy of the youngman face canvas; per frame the
+   mouth (viseme), cheeks (swell), brows (emphasis) and eyes (blink + pupil
+   slide) are redrawn from the pose channels — the same regions the kit
+   draws, at the same canvas offsets as the V3.4 face. Redraws are
+   quantized so the texture only re-uploads when a value actually changes. */
+function v4MakeSpeakFace() {
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1024;
+  const g = cv.getContext('2d');
+  g.drawImage(faceTexL1.image, 0, 0);
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
+  const mat = new THREE.MeshLambertMaterial({ map: tx });
+  const S = 1316, FX = fx => 512 + fx * S, FY = fy => 512 - fy * S, INK = '#241726', FACE = '#fdf9f6';
+  const brush = (x0, y0, cx, cy, x1, y1, w0, wm, w1) => { // the kit's tapered-ribbon brush (same as the V3.4 face draw)
+    const P = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return [a * x0 + b * cx + c * x1, a * y0 + b * cy + c * y1]; };
+    const W = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return (a * w0 + b * wm + c * w1) * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, t))); };
+    const N = 18, L = [], R = [];
+    for (let i = 0; i <= N; i++) { const t = i / N, p = P(t), p2 = P(Math.min(1, t + 0.02)); let dx = p2[0] - p[0], dy = p2[1] - p[1]; const m = Math.hypot(dx, dy) || 1; const w = W(t) / 2; L.push([p[0] - dy / m * w, p[1] + dx / m * w]); R.push([p[0] + dy / m * w, p[1] - dx / m * w]); }
+    g.fillStyle = INK; g.beginPath(); g.moveTo(L[0][0], L[0][1]);
+    for (let i = 1; i <= N; i++) g.lineTo(L[i][0], L[i][1]);
+    for (let i = N; i >= 0; i--) g.lineTo(R[i][0], R[i][1]);
+    g.closePath(); g.fill();
+  };
+  let lastKey = '';
+  function update(st) { // st: {vis, open, cheek, brow, look, blink, jaw}
+    const key = [st.vis, Math.round(st.open * 5), Math.round(Math.min(1.8, st.cheek) * 6), Math.round(st.brow * 300), Math.round(st.look * 5), st.blink > 0.5 ? 1 : 0, Math.round(st.jaw * 400)].join('|');
+    if (key === lastKey) return; lastKey = key;
+    for (const sx of [-1, 1]) { // cheeks: clear + redraw the tint at the pose's swell
+      const cx = FX(sx * 0.128), cy = FY(-0.058), r = 0.037 * S;
+      g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.clip();
+      g.fillStyle = FACE; g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+      g.translate(cx, cy); g.scale(1, 0.020 / 0.033);
+      const a0 = 0.06 + 0.26 * Math.min(1, st.cheek);
+      const rg = g.createRadialGradient(0, 0, 0, 0, 0, 0.033 * S);
+      rg.addColorStop(0, 'rgba(238,128,110,' + a0.toFixed(3) + ')'); rg.addColorStop(0.55, 'rgba(232,112,96,' + (a0 * 0.45).toFixed(3) + ')'); rg.addColorStop(1, 'rgba(228,104,92,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(0, 0, 0.033 * S, 0, 7); g.fill(); g.restore();
+    }
+    for (const sx of [-1, 1]) { // eyes: pupil slide (look) + blink
+      const cx = FX(sx * 0.075 + st.look * 0.024), cy = FY(-0.004);
+      g.fillStyle = FACE; g.fillRect(cx - 32, cy - 46, 64, 92);
+      if (st.blink > 0.5) {
+        g.strokeStyle = INK; g.lineWidth = 5; g.beginPath(); g.moveTo(cx - 22, cy + 2); g.quadraticCurveTo(cx, cy + 9, cx + 22, cy + 2); g.stroke();
+      } else {
+        g.fillStyle = INK; g.beginPath(); g.ellipse(cx, cy, 0.019 * S, 0.027 * S, 0, 0, 7); g.fill();
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx - 0.006 * S, cy - 0.006 * S, 0.0055 * S, 0, 7); g.fill();
+      }
+    }
+    g.fillStyle = FACE; g.fillRect(FX(-0.16), FY(0.105), 0.32 * S, 0.075 * S); // brows at the pose's emphasis offset
+    for (const sx of [-1, 1]) brush(FX(sx * 0.022), FY(0.056 + st.brow), FX(sx * 0.078), FY(0.070 + st.brow), FX(sx * 0.134), FY(0.070 + st.brow), 0.029 * S, 0.026 * S, 0.011 * S);
+    const mx = FX(0.003), my = FY(-0.113) + st.jaw * S * 0.6; // mouth: viseme shape + jaw drop
+    g.fillStyle = FACE; g.fillRect(FX(-0.055), FY(-0.088), 0.115 * S, 0.062 * S);
+    g.fillStyle = INK;
+    if (st.vis === 'M' || st.open < 0.04) brush(FX(-0.024), my + 0.004 * S, FX(0.004), my + 0.007 * S, FX(0.030), my - 0.006 * S, 0.004 * S, 0.0105 * S, 0.005 * S);
+    else if (st.vis === 'E') { g.beginPath(); g.ellipse(mx, my, 0.030 * S, (0.007 + 0.005 * st.open) * S, 0, 0, 7); g.fill(); }
+    else if (st.vis === 'O') { g.beginPath(); g.ellipse(mx, my, 0.0125 * S, 0.0145 * S, 0, 0, 7); g.fill(); }
+    else { g.beginPath(); g.ellipse(mx, my, 0.019 * S, (0.006 + 0.020 * st.open) * S, 0, 0, 7); g.fill(); }
+    tx.needsUpdate = true;
+  }
+  return { mat, update };
+}
+const V4_SPEAK = v4MakeSpeakFace();
+
+/* ---------------- jointed figure (spec §10.1) ----------------
+   The V3.4 body proportions, rebuilt on pivots: hip/knee/ankle per leg,
+   torso group at hip height, shoulder/elbow/wrist per arm (fist + open
+   hand variants), neck + head groups carrying the UNCHANGED V3.4 youngman
+   head (hair shell, ears, ink outline; speak material when opts.speak). */
+const v4ThighGeo = new THREE.CapsuleGeometry(0.075, 0.16, 3, 10);
+const v4ShinGeo = new THREE.CapsuleGeometry(0.062, 0.13, 3, 10);
+const v4BootGeo = new THREE.BoxGeometry(0.11, 0.07, 0.27);
+const v4UAGeo = new THREE.CapsuleGeometry(0.058, 0.17, 3, 10);
+const v4FAGeo = new THREE.CapsuleGeometry(0.052, 0.14, 3, 10);
+const v4PalmGeo = new THREE.SphereGeometry(0.057, 10, 8);
+const v4FingerGeo = new THREE.CapsuleGeometry(0.015, 0.026, 2, 6);
+const v4OFingerGeo = new THREE.CapsuleGeometry(0.0125, 0.042, 2, 6);
+function buildFigureV4(opts = {}) {
+  const fig = { seed: opts.seed || 1.37, seq: opts.seq || [[0, 'idle', {}]], blinkF: opts.blinkF || null };
+  const g = new THREE.Group(); fig.g = g;
+  const fire = opts.dress === 'fire';
+  const cloth = fire ? turnoutMat : (opts.clothCol ? lambertL1(opts.clothCol) : (opts.officer ? CREW_MAT.officer : CREW_MAT.jacket));
+  const legMat = fire ? turnoutDarkMat : CREW_MAT.trousers;
+  const handMat = fire ? gloveMat : ymSkinMat;
+  fig.pelvis = new THREE.Group(); fig.pelvis.position.y = V4_LEG; g.add(fig.pelvis);
+  const mkLeg = side => {
+    const hip = new THREE.Group(); hip.position.set(side * 0.095, 0, 0); fig.pelvis.add(hip);
+    const th = new THREE.Mesh(v4ThighGeo, legMat); th.position.y = -0.15; hip.add(th);
+    const knee = new THREE.Group(); knee.position.y = -V4_T; hip.add(knee);
+    const sh = new THREE.Mesh(v4ShinGeo, legMat); sh.position.y = -0.135; knee.add(sh);
+    const ank = new THREE.Group(); ank.position.y = -V4_S; knee.add(ank);
+    const boot = new THREE.Mesh(v4BootGeo, CREW_MAT.boot); boot.position.set(0, -0.04, 0.05); ank.add(boot);
+    return { hip, knee, ank };
+  };
+  fig.legL = mkLeg(-1); fig.legR = mkLeg(1);
+  fig.torso = new THREE.Group(); fig.pelvis.add(fig.torso);
+  const torso = new THREE.Mesh(torsoGeo, cloth); torso.scale.set(1, 1, 0.82); torso.position.y = 0.305; fig.torso.add(torso);
+  const torsoShell = new THREE.Mesh(torsoGeo, inkShellMatL1); torsoShell.scale.set(1.055, 1.045, 0.875); torsoShell.position.y = 0.305; fig.torso.add(torsoShell);
+  const mkHand = (side, open) => {
+    const h = new THREE.Group();
+    const palm = new THREE.Mesh(v4PalmGeo, handMat);
+    if (open) { palm.scale.set(0.98, 1.15, 0.42); palm.position.y = -0.048;
+      for (let i = 0; i < 4; i++) { const fg = new THREE.Mesh(v4OFingerGeo, handMat); fg.position.set(-0.039 + i * 0.026, -0.125, 0); fg.rotation.z = (0.039 - i * 0.026) * 1.2; h.add(fg); }
+      const th = new THREE.Mesh(v4OFingerGeo, handMat); th.position.set(-side * 0.055, -0.055, 0.004); th.rotation.z = side * 0.9; h.add(th);
+    } else { palm.scale.set(1, 0.92, 1.12); palm.position.set(0, -0.042, 0.004);
+      for (let i = 0; i < 3; i++) { const fg = new THREE.Mesh(v4FingerGeo, handMat); fg.position.set(-0.032 + i * 0.032, -0.088, 0.028); fg.rotation.x = -2.0; h.add(fg); }
+      const th = new THREE.Mesh(v4FingerGeo, handMat); th.position.set(-side * 0.052, -0.05, 0.018); th.rotation.z = side * 0.8; h.add(th);
+    }
+    h.add(palm); return h;
+  };
+  const mkArm = side => {
+    const sh = new THREE.Group(); sh.position.set(side * V4_SX, V4_SY, 0); fig.torso.add(sh);
+    const ua = new THREE.Mesh(v4UAGeo, cloth); ua.position.y = -0.14; sh.add(ua);
+    const el = new THREE.Group(); el.position.y = -V4_UA; sh.add(el);
+    const fa = new THREE.Mesh(v4FAGeo, cloth); fa.position.y = -0.13; el.add(fa);
+    const wr = new THREE.Group(); wr.position.y = -V4_FA; el.add(wr);
+    const fist = mkHand(side, false), open = mkHand(side, true);
+    open.visible = false; wr.add(fist); wr.add(open);
+    return { sh, el, wr, fist, open };
+  };
+  if (fire) { // SCBA pack + tank (peeth par) + chest radio
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.44, 0.13), scbaMat);
+    pack.position.set(0, 0.36, -0.235); fig.torso.add(pack);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.40, 12), scbaTankMat);
+    tank.position.set(0, 0.37, -0.325); fig.torso.add(tank);
+    const radio = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.045), scbaMat);
+    radio.position.set(0.14, 0.47, 0.185); radio.rotation.x = 0.15; fig.torso.add(radio);
+    fig.scbaPack = pack;
+  }
+  fig.armL = mkArm(-1); fig.armR = mkArm(1);
+  fig.neck = new THREE.Group(); fig.neck.position.set(0, 0.67, 0); fig.torso.add(fig.neck);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.14, 10), ymSkinMat); fig.neck.add(neck);
+  fig.head = new THREE.Group(); fig.head.position.set(0, 0.20, 0); fig.neck.add(fig.head);
+  if (opts.speak) fig.speak = v4MakeSpeakFace();   // har bolne wale ki apni face copy
+  const head = new THREE.Mesh(headGeo, opts.speak ? fig.speak.mat : faceMatL1); head.scale.set(1.02, 0.96, 0.99); fig.head.add(head);
+  const shell = new THREE.Mesh(headGeo, inkShellMatL1); shell.scale.set(1.081, 1.018, 1.049); fig.head.add(shell);
+  addYoungmanHead(fig.head, hairGeoCrew);
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(earGeoL1, ymSkinMat); ear.scale.set(0.45, 1, 0.72); ear.position.set(sx * 0.248, -0.028, -0.040); fig.head.add(ear);
+  }
+  if (opts.helmet) {
+    const hm = new THREE.Mesh(new THREE.SphereGeometry(0.272, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), CREW_MAT.helmet);
+    hm.scale.set(1.02, 0.96, 0.99); hm.position.y = 0.015; fig.head.add(hm);
+  }
+  if (fire) fireHelmet(fig, opts.helmetCol != null ? opts.helmetCol : 0xe8b400);
+  if (opts.scale) g.scale.setScalar(opts.scale);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  if (!opts.noCount) CREW_TOTAL++;
+  return fig;
+}
+
+/* ---------------- pose application ---------------- */
+function v4ApplyPose(fig, P) {
+  const drop = l => V4_T * (1 - l[3]) * Math.cos(l[0]) + V4_S * Math.cos(l[0] + l[1]) + V4_FH;
+  fig.pelvis.position.y = Math.max(drop(P.lL), drop(P.lR)) + P.y * V4_SC;   // FK ground solve (spec §3)
+  fig.pelvis.position.x = P.x * V4_SC;
+  const leg = (o, l) => { o.hip.rotation.x = -l[0]; o.knee.rotation.x = -l[1]; o.ank.rotation.x = -l[2]; o.hip.position.y = l[3] * 0.35; };
+  leg(fig.legL, P.lL); leg(fig.legR, P.lR);
+  fig.torso.rotation.set(P.lean, 0, -P.tilt); fig.torso.scale.y = P.tsy;
+  const arm = (o, a, side) => {
+    o.sh.position.y = V4_SY + P.sh * V4_SC;
+    o.sh.rotation.set(-a[0], 0, side * 0.08);
+    o.el.rotation.x = -a[1]; o.wr.rotation.x = -a[2] * 0.6;
+  };
+  arm(fig.armL, P.aL, -1); arm(fig.armR, P.aR, 1);
+  if (P.qL) { fig.armL.sh.quaternion.copy(P.qL.sh); fig.armL.el.quaternion.copy(P.qL.el); }
+  if (P.qR) { fig.armR.sh.quaternion.copy(P.qR.sh); fig.armR.el.quaternion.copy(P.qR.el); }
+  fig.armL.fist.visible = P.hL !== 'open'; fig.armL.open.visible = P.hL === 'open';
+  fig.armR.fist.visible = P.hR !== 'open'; fig.armR.open.visible = P.hR === 'open';
+  fig.neck.rotation.x = -P.lookY * 0.22;
+  fig.head.rotation.set(0, P.turn * 0.6, P.hd);
+  fig.head.position.y = 0.20 + P.hy * V4_SC;
+}
+
+/* ---------------- ?test=v4walk — the 5-second MOTION TEST (spec: V4_PLAN §5) ----------------
+   Choreography re-timed to the MEASURED line 5 (3.312 s @MAI_03/110 — the
+   plan's frame map assumed ~2.1 s; SCRIPT_V4's rule is that boundaries
+   follow measured timings): walk f0-34, settle + rail grip f34-48, speak
+   f48-150 with the line starting at 1.600 s. Walk root speed = pace x
+   0.674 x 1.304 = 1.274 m/s (spec §3) integrated through the 6 f seq fade. */
+
+/* ================= FILM LAYER — 3 Firefighters vs 1 Burning Tower =================
+   17 shots / 1673 frames, beats_fire.json ke frame map par. Character
+   action: hose grip (torso-IK, exact), ladder climb (rung-locked cycle),
+   child carry (cradle), door breach kick, count gestures. Sab kuch frame
+   n ka pure function — chunk-safe. Physics audit isi file me (AUDIT_ONLY). */
+const TOTAL_FRAMES = 1673;
+window.__TOTAL_FRAMES = TOTAL_FRAMES;
+const AUDIT_ONLY = new URLSearchParams(location.search).get('audit') === '1';
+
+// line word tables (timings_fire.json se; t0 = line start seconds)
+const WORDS_L5 = [["Charge", 0.0, 0.384], ["the", 0.384, 0.577], ["line!", 0.577, 0.897], ["We", 0.897, 1.025], ["take", 1.025, 1.281], ["the", 1.281, 1.473], ["stairs", 1.473, 1.858], ["—", 1.858, 1.922], ["nobody", 1.922, 2.306], ["gets", 2.306, 2.562], ["left", 2.562, 2.818], ["behind!", 2.818, 3.267]];
+const WORDS_L8 = [["Halfway", 0.0, 0.356], ["up!", 0.356, 0.509], ["This", 0.509, 0.713], ["heat", 0.713, 0.916], ["is", 0.916, 1.018], ["cooking", 1.018, 1.375], ["straight", 1.375, 1.782], ["through", 1.782, 2.138], ["my", 2.138, 2.24], ["gloves!", 2.24, 2.596]];
+const WORDS_L11 = [["I've", 0.0, 0.227], ["got", 0.227, 0.398], ["her!", 0.398, 0.625], ["Easy,", 0.625, 0.909], ["little", 0.909, 1.25], ["one", 1.25, 1.421], ["—", 1.421, 1.478], ["we're", 1.478, 1.762], ["going", 1.762, 2.046], ["down", 2.046, 2.274], ["together!", 2.274, 2.785]];
+const WORDS_L15 = [["Then", 0.0, 0.283], ["we", 0.283, 0.425], ["go", 0.425, 0.566], ["back", 0.566, 0.849], ["in.", 0.849, 1.061], ["All", 1.061, 1.274], ["three", 1.274, 1.627], ["of", 1.627, 1.769], ["us.", 1.769, 1.981], ["Now!", 1.981, 2.264]];
+
+/* ---------- helpers ---------- */
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+function rtrack(keys) { // keys: [frame, x, y, z, yaw] — linear, <=1f segment = snap
+  return n => {
+    let a = keys[0], b = keys[keys.length - 1];
+    for (let i = 0; i < keys.length - 1; i++) if (n >= keys[i][0] && n <= keys[i + 1][0]) { a = keys[i]; b = keys[i + 1]; break; }
+    if (n < keys[0][0]) { a = b = keys[0]; }
+    const span = b[0] - a[0];
+    if (span <= 1) return { p: V3(b[1], b[2], b[3]), yaw: b[4] };
+    const t = (n - a[0]) / span;
+    return { p: V3(a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t), yaw: a[4] + (b[4] - a[4]) * t };
+  };
+}
+function ptrack(keys) { // scalar smoothstep track [[frame, value], ...]
+  return n => {
+    if (n <= keys[0][0]) return keys[0][1];
+    for (let i = 0; i < keys.length - 1; i++) {
+      const a = keys[i], b = keys[i + 1];
+      if (n <= b[0]) { const t = ss(a[0], b[0], n); return a[1] + (b[1] - a[1]) * t; }
+    }
+    return keys[keys.length - 1][1];
+  };
+}
+/* leg IK in the engine's own convention: ankle target in PELVIS space
+   (metres, y down-negative). Knee negative = shin trails back (anatomical),
+   matching v4PoseBase's l=[0,-0.05,0,0] and drop()'s cos law. */
+function legTo(P, side, tx, ty, tz) {
+  const r0 = Math.hypot(ty, tz);
+  const r = Math.min(Math.max(r0, 0.12), V4_T + V4_S - 0.004);
+  const th = Math.atan2(tz, -ty);
+  const al = Math.acos(Math.min(1, Math.max(-1, (V4_T * V4_T + r * r - V4_S * V4_S) / (2 * V4_T * r))));
+  const be = Math.acos(Math.min(1, Math.max(-1, (V4_S * V4_S + r * r - V4_T * V4_T) / (2 * V4_S * r))));
+  const hip = th + al, knee = -(al + be);
+  const ank = -0.10 - (hip + knee);
+  if (side < 0) P.lL = [hip, knee, ank, 0]; else P.lR = [hip, knee, ank, 0];
+}
+const CRADLE_L = () => v4TorsoIK(-1, -0.05, 0.20, 0.42, [-0.62, -0.42, 0.18]);
+const CRADLE_R = () => v4TorsoIK(1, 0.05, 0.20, 0.42, [0.62, -0.42, 0.18]);
+
+/* ================= CAST ================= */
+const F1 = buildFigureV4({speak: true, dress: 'fire', helmetCol: 0xe9e6de, seed: 1.37});   // captain, safed helmet
+const F2 = buildFigureV4({speak: true, dress: 'fire', helmetCol: 0xe8b400, seed: 2.11});   // ladder
+const F3 = buildFigureV4({speak: true, dress: 'fire', helmetCol: 0xe8b400, seed: 2.93});   // rescue
+const MOM = buildFigureV4({clothCol: 0x7a4453, seed: 3.71});
+const ELD = buildFigureV4({clothCol: 0x5c6058, seed: 4.37});
+const W1 = buildFigureV4({clothCol: 0x51606e, seed: 5.02});
+const W2 = buildFigureV4({clothCol: 0x6e5a44, seed: 5.66});
+const CHILD = buildFigureV4({clothCol: 0x5f83b8, scale: 0.58, seed: 6.13});
+for (const f of [F1, F2, F3, MOM, ELD, W1, W2, CHILD]) scene.add(f.g);
+MOM.g.visible = false; CHILD.g.visible = false;
+
+F1.seq = [[0, 'idle', {}], [250, 'point', {dur: 40}], [290, 'idle', {}], [307, 'binoc', {dur: 95}],
+  [402, 'point', {dur: 23}], [426, 'talk', {t0: 14.304, words: WORDS_L5, emo: 1.0, gBlock: 8}],
+  [530, 'idle', {}], [906, 'point', {dur: 44}], [950, 'idle', {}], [1212, 'point', {dur: 72}],
+  [1287, 'think', {}], [1395, 'idle', {}], [1398, 'talk', {t0: 46.596, words: WORDS_L15, emo: 0.9, gBlock: 8}],
+  [1469, 'idle', {}], [1479, 'walk', {pace: 2.02, amp: 1.25}], [1589, 'idle', {}],
+  [1593, 'walk', {pace: 1.46, amp: 0.8}], [1641, 'idle', {}]];
+F2.seq = [[0, 'idle', {}], [432, 'walk', {pace: 2.02, amp: 1.25}], [521, 'idle', {}],
+  [530, 'crank', {dur: 83}], [614, 'idle', {}], [1479, 'walk', {pace: 2.09, amp: 1.25}],
+  [1589, 'idle', {}], [1593, 'walk', {pace: 1.57, amp: 0.8}], [1641, 'idle', {}]];
+F3.seq = [[0, 'idle', {}], [432, 'walk', {pace: 2.07, amp: 1.3}], [521, 'idle', {}],
+  [1479, 'walk', {pace: 2.17, amp: 1.3}], [1589, 'idle', {}],
+  [1593, 'walk', {pace: 1.43, amp: 0.8}], [1641, 'idle', {}]];
+MOM.seq = [[0, 'idle', {}], [1053, 'idle', {}], [1100, 'cross', {}], [1160, 'idle', {}], [1212, 'idle', {}]];
+ELD.seq = [[0, 'idle', {}], [150, 'cheer', {dur: 40}], [190, 'idle', {}], [700, 'cheer', {dur: 40}], [740, 'idle', {}], [1287, 'cross', {}], [1469, 'idle', {}]];
+W1.seq = [[0, 'cheer', {dur: 50}], [50, 'idle', {}], [300, 'cheer', {dur: 50}], [350, 'idle', {}], [900, 'cheer', {dur: 40}], [940, 'idle', {}]];
+W2.seq = [[0, 'idle', {}], [330, 'point', {dur: 60}], [390, 'idle', {}]];
+CHILD.seq = [[0, 'idle', {}]];
+
+/* root tracks (ground staging; cuts par snap) */
+const PI = Math.PI;
+const F1_ROOT = rtrack([[0, 6.2, 0, 8.2, -0.5], [201, 6.2, 0, 8.2, -0.5], [202, -1.0, 0, 6.2, 0.35], [425, -1.0, 0, 6.2, 0.35],
+  [426, -0.3, 0, -3.1, PI], [529, -0.3, 0, -3.1, PI], [530, -5.6, 0, 3.6, -2.80], [731, -5.6, 0, 3.6, -2.80],
+  [732, -2.5, 0, 5.5, 0.9], [1211, -2.5, 0, 5.5, 0.9], [1212, -2.2, 0, 4.6, 2.10], [1238, -2.2, 0, 4.6, 2.10],
+  [1252, -2.2, 0, 4.6, 1.92], [1286, -2.2, 0, 4.6, 2.05], [1394, -2.2, 0, 4.6, 2.05],
+  [1395, -1.2, 0, 5.2, 0.15], [1478, -1.2, 0, 5.2, 0.15], [1479, -1.2, 0, 5.2, 2.98], [1588, 0.1, 0, -2.6, 2.98],
+  [1592, 0.1, 0, -2.6, 2.98], [1593, 0.1, 0, -2.6, PI], [1640, -0.4, 0, -4.15, PI], [1672, -0.4, 0, -4.15, PI]]);
+const F2_ROOT = rtrack([[0, 8.6, 0, 9.5, 2.6], [201, 8.6, 0, 9.5, 2.6], [202, 2.6, 0, 7.4, 0.15], [431, 2.6, 0, 7.4, 0.15],
+  [432, 2.6, 0, 7.4, -2.89], [520, 1.0, 0, 1.2, -2.89], [529, 1.0, 0, 1.2, -2.89], [530, 5.6, 0, 9.8, -1.2],
+  [613, 5.6, 0, 9.8, -1.2], [614, 5.0, 0, 7.8, 2.6], [639, 5.0, 0, 7.8, 2.6],
+  [1180, 5.9, 3.32, 10.3, 2.8], [1211, 5.9, 3.32, 10.3, 2.8], [1212, 3.4, 0, 5.6, -2.4], [1394, 3.4, 0, 5.6, -2.4],
+  [1395, 1.7, 0, 6.0, -0.4], [1478, 1.7, 0, 6.0, -0.4], [1479, 1.7, 0, 6.0, 3.02], [1588, 1.5, 0, -2.2, 3.02],
+  [1592, 1.5, 0, -2.2, 3.02], [1593, 1.5, 0, -2.2, PI], [1640, 1.1, 0, -3.9, PI], [1672, 1.1, 0, -3.9, PI]]);
+const F3_ROOT = rtrack([[0, 5.2, 0, 10.6, 2.9], [201, 5.2, 0, 10.6, 2.9], [202, -4.2, 0, 7.4, -0.3], [431, -4.2, 0, 7.4, -0.3],
+  [432, -4.2, 0, 7.4, 2.77], [520, -2.0, 0, 1.0, 2.77], [529, -2.0, 0, 1.0, 2.77], [530, -6.9, 0, 4.9, -2.75],
+  [613, -6.9, 0, 4.9, -2.75], [614, 4.6, 0, 7.2, 2.7], [639, 4.6, 0, 7.2, 2.7],
+  [1208, 5.0, 3.32, 9.0, 2.9], [1211, 5.0, 3.32, 9.0, 2.9], [1212, -0.9, 0, 3.0, 0.7], [1394, -0.9, 0, 3.0, 0.7],
+  [1395, -3.4, 0, 6.2, 0.5], [1478, -3.4, 0, 6.2, 0.5], [1479, -3.4, 0, 6.2, 2.92], [1588, -1.6, 0, -2.4, 2.92],
+  [1592, -1.6, 0, -2.4, 2.92], [1593, -1.6, 0, -2.4, PI], [1640, -1.5, 0, -4.0, PI], [1672, -1.5, 0, -4.0, PI]]);
+const MOM_ROOT = rtrack([[0, -3.9, 31.52, -4.35, 0.15], [1159, -3.9, 31.52, -4.35, 0.15], [1212, 2.9, 0, 1.8, -0.5], [1672, 2.9, 0, 1.8, -0.5]]);
+const ELD_ROOT = rtrack([[0, 9, 18.81, -4.3, 0.1], [1211, 9, 18.81, -4.3, 0.1], [1212, 4.1, 0, 2.3, -0.9], [1672, 4.1, 0, 2.3, -0.9]]);
+const W1_ROOT = rtrack([[0, 5.1, 9.92, -4.5, 0.2], [1672, 5.1, 9.92, -4.5, 0.2]]);
+const W2_ROOT = rtrack([[0, -11.9, 16.12, -4.5, -0.2], [1672, -11.9, 16.12, -4.5, -0.2]]);
+
+/* climb distance tracks (ladder-local metres along the rails) */
+const F2_S = ptrack([[640, 1.5], [732, 10.0], [810, 17.5], [1116, 17.5], [1152, 5.0], [1179, 1.0]]);
+const F3_S = ptrack([[640, 1.0], [760, 10.0], [905, 23.5], [1026, 30.8], [1150, 34.15], [1207, 2.2]]);
+const MOM_S = ptrack([[1160, 32.5], [1211, 25.5]]);
+
+/* ---------- props: hose coil, axe, nozzle, hose, jet, steam ---------- */
+const coil = new THREE.Group();
+{
+  const cm = new THREE.MeshStandardMaterial({color: 0x8a7a3a, roughness: 0.85});
+  for (let i = 0; i < 2; i++) {
+    const t = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.065, 8, 22), cm);
+    t.position.y = i * 0.13; t.rotation.x = PI / 2; coil.add(t);
+  }
+  coil.position.set(0.1, 0.95, 0.40); F2.g.add(coil);
+}
+const axe = new THREE.Group();
+{
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.62, 8),
+    new THREE.MeshStandardMaterial({color: 0xb03024, roughness: 0.6}));
+  const headA = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.13, 0.24),
+    new THREE.MeshStandardMaterial({color: 0x9aa2ab, roughness: 0.3, metalness: 0.8}));
+  headA.position.set(0, 0.30, 0.08); axe.add(handle); axe.add(headA);
+  axe.position.set(0, -0.12, 0.03); axe.rotation.x = 0.5; F3.armR.wr.add(axe);
+}
+const binocG = new THREE.Group();
+{
+  const bm = new THREE.MeshStandardMaterial({color: 0x1c1e24, roughness: 0.4, metalness: 0.4});
+  for (const sx of [-1, 1]) {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.10, 10), bm);
+    tube.rotation.x = PI / 2; tube.position.set(sx * 0.055, 0, 0); binocG.add(tube);
+  }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.05), bm);
+  binocG.add(bridge);
+  binocG.position.set(0, 0.04, 0.30); binocG.rotation.x = -0.18;
+  binocG.visible = false; F1.head.add(binocG);
+}
+const nozzleG = new THREE.Group();
+{
+  const nm = new THREE.MeshStandardMaterial({color: 0xc8a028, roughness: 0.3, metalness: 0.85});
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.42, 10), nm);
+  body.rotation.x = PI / 2; nozzleG.add(body);
+  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.045, 0.14, 10), nm);
+  tip.rotation.x = PI / 2; tip.position.z = 0.27; nozzleG.add(tip);
+  nozzleG.visible = false; scene.add(nozzleG);
+}
+const hoseMat = new THREE.MeshStandardMaterial({color: 0x9a8a44, roughness: 0.8});
+let hoseMesh = null;
+const POCKET = V3(-8.5, 26.5, -4.4);
+const jetGeo = new THREE.BufferGeometry();
+const JET_N = 260;
+jetGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(JET_N * 3), 3));
+const jet = new THREE.Points(jetGeo, new THREE.PointsMaterial({color: 0xbfe0ff, size: 0.45, map: glowTex, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false}));
+jet.visible = false; jet.frustumCulled = false; scene.add(jet);
+const STEAMS = [];
+for (let i = 0; i < 12; i++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: smokeTex, color: 0xdfe8f2, transparent: true, depthWrite: false, opacity: 0}));
+  sp.visible = false; scene.add(sp); STEAMS.push({sp, seed: i / 12});
+}
+scene.updateMatrixWorld(true);
+const PUMP = truck.localToWorld(V3(-3.6, 1.05, 1.32));
+const platMesh = ladder.children.find(c => c.geometry && c.geometry.parameters && Math.abs(c.geometry.parameters.width - 0.95) < 0.01);
+
+/* ================= LADDER STATE ================= */
+const LAD_BASE = V3(5.2, 3.35, 9.2);
+const TIP_TARGET = V3(-3.6, 32.8, -4.0);
+const _dirT = TIP_TARGET.clone().sub(LAD_BASE);
+const DRAWN_FULL = _dirT.length();                    // 33.44
+_dirT.normalize();
+const _dir0 = V3(0.30, 1, 0.35).normalize();          // stowed
+const _Zref = V3(0.35, 0, 1).normalize();             // street side
+const _qY = new THREE.Quaternion(), _m4 = new THREE.Matrix4();
+function ladderState(n) {
+  const k = ss(235, 425, n);
+  const drawn = 13 + (DRAWN_FULL - 13) * k + 0.7 * ss(935, 1015, n);
+  const dir = _dir0.clone().lerp(_dirT, k).normalize();
+  const Z = _Zref.clone().addScaledVector(dir, -_Zref.dot(dir)).normalize();
+  const X = new THREE.Vector3().crossVectors(dir, Z).normalize();
+  const Zz = new THREE.Vector3().crossVectors(X, dir).normalize();
+  _m4.makeBasis(X, dir, Zz);
+  return {dir, quat: new THREE.Quaternion().setFromRotationMatrix(_m4), drawn, Z: Zz, X};
+}
+const ROTY_PI = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), PI);
+function applyLadder(n) {
+  const st = ladderState(n);
+  ladderBase.position.copy(LAD_BASE);
+  ladder.quaternion.copy(st.quat);
+  for (let i = 0; i < 3; i++) ladderSecs[i].position.y = (st.drawn - LADDER_LEN / 3) * (i / 2);
+  if (platMesh) platMesh.position.y = st.drawn;
+  ladderBase.updateMatrixWorld(true);
+  return st;
+}
+const ladPoint = (d, z) => ladder.localToWorld(V3(0, d, z));
+
+/* climber root: pelvis sits 0.497 along-ladder above the planted rung,
+   0.47 out from the rail plane; figure faces the ladder (rotY PI). */
+function f3S(n, st) {
+  if (n >= 1027 && n <= 1150) return st.drawn - 1.45 * ss(1052, 1062, n) * (1 - ss(1140, 1150, n));
+  return F3_S(n);
+}
+function climberRoot(fig, s, st) {
+  const pelv = ladPoint(s + 0.497, 0.47);
+  fig.g.position.copy(pelv).addScaledVector(st.dir, -0.572);
+  fig.g.quaternion.copy(st.quat).multiply(ROTY_PI);
+}
+/* climb pose: rung-locked cycle — phase comes from s itself (0.72 m per
+   full L+R cycle), so hands/feet can never glide against the ladder. */
+function climbPose(fig, n, o) {
+  const P = v4PoseBase();
+  const ph = (o.s / 0.72) * PI * 2;
+  const mv = o.moving || 0;
+  const liftL = mv ? Math.max(0, Math.sin(ph)) * 0.15 : 0;
+  const liftR = mv ? Math.max(0, Math.sin(ph + PI)) * 0.15 : 0;
+  legTo(P, -1, -0.10, -0.497 + liftL, 0.28 + (liftL > 0.01 ? 0.05 : 0));
+  legTo(P, 1, 0.10, -0.497 + liftR, 0.28 + (liftR > 0.01 ? 0.05 : 0));
+  P.lean = 0.07; P.sh = Math.sin(n * 0.11 + fig.seed * 7) * 0.008;
+  P.lookY = o.lookUp != null ? o.lookUp : 0.55;
+  P.turn = o.turn || 0;
+  if (o.carry) {
+    if (o.carryT) { P.qL = v4TorsoIK(-1, o.carryT[0][0], o.carryT[0][1], o.carryT[0][2], [-0.62, -0.42, 0.18]);
+                    P.qR = v4TorsoIK(1, o.carryT[1][0], o.carryT[1][1], o.carryT[1][2], [0.62, -0.42, 0.18]); }
+    else { P.qL = CRADLE_L(); P.qR = CRADLE_R(); }
+    P.hL = 'fist'; P.hR = 'fist';
+  }
+  else if (o.radio) {
+    const rL = mv ? 0.5 + 0.5 * Math.sin(ph + PI) : 0.4;
+    P.qL = v4TorsoIK(-1, -0.30, 0.55 + 0.45 * rL, 0.30, [-0.7, 0.1, -0.4]); P.hL = 'fist';
+    P.qR = v4TorsoIK(1, 0.27, 0.80, 0.06, [0.85, 0.25, -0.3]); P.hR = 'fist';   // haath kaan par (radio)
+  } else if (o.reach) {
+    P.qL = v4TorsoIK(-1, -0.30, 0.86, 0.30, [-0.7, 0.1, -0.4]); P.hL = 'fist';
+    P.qR = v4TorsoIK(1, 0.06, 0.42, 0.46, [0.62, -0.3, 0.2]); P.hR = 'open';
+  } else {
+    const rL = mv ? 0.5 + 0.5 * Math.sin(ph + PI) : 0.4;
+    const rR = mv ? 0.5 + 0.5 * Math.sin(ph) : 0.65;
+    P.qL = v4TorsoIK(-1, -0.30, 0.55 + 0.45 * rL, 0.30, [-0.7, 0.1, -0.4]); P.hL = 'fist';
+    P.qR = v4TorsoIK(1, 0.30, 0.55 + 0.45 * rR, 0.30, [0.7, 0.1, -0.4]); P.hR = 'fist';
+  }
+  P.blink = v4Blink(fig, n);
+  return P;
+}
+/* child cradle pose (carrier ke arms me) */
+function childPose(n) {
+  const P = v4PoseBase();
+  legTo(P, -1, -0.08, -0.30, 0.22); legTo(P, 1, 0.08, -0.34, 0.18);
+  P.qL = v4TorsoIK(-1, -0.04, 0.40, 0.18, [-0.5, -0.2, 0.3]);
+  P.qR = v4TorsoIK(1, 0.04, 0.40, 0.18, [0.5, -0.2, 0.3]);
+  P.hL = 'fist'; P.hR = 'fist';
+  P.lookY = -0.35; P.hd = 0.05 * Math.sin(n * 0.07);
+  P.blink = v4Blink(CHILD, n);
+  return P;
+}
+
+/* handover helpers: bacche ki pelvis ka world point + kisi figure ke torso-space target */
+function childPelvisNow(n) {
+  MOM.g.updateWorldMatrix(true, false); F3.g.updateWorldMatrix(true, false);
+  const aM = MOM.g.localToWorld(V3(0, 0.94, 0.46)), aF = F3.g.localToWorld(V3(0.22, 1.00, 0.34));
+  const p = aM.lerp(aF, ss(1052, 1062, n)); p.y += 0.30; return p;
+}
+function torsoTarget(fig, wp) {
+  fig.torso.updateWorldMatrix(true, false);
+  const t = fig.torso.worldToLocal(wp.clone());
+  const d = Math.hypot(t.x, t.y, t.z); if (d > 0.52) t.multiplyScalar(0.52 / d);
+  return [t.x, t.y, t.z];
+}
+
+/* ================= CAMERAS ================= */
+function camKeys(f0, keys) {
+  return n => {
+    const lf = n - f0;
+    let a = keys[0], b = keys[keys.length - 1];
+    for (let i = 0; i < keys.length - 1; i++) if (lf >= keys[i][0] && lf <= keys[i + 1][0]) { a = keys[i]; b = keys[i + 1]; break; }
+    if (lf < keys[0][0]) { a = b = keys[0]; }
+    const t = b[0] > a[0] ? ss(a[0], b[0], lf) : 0;
+    const p = a[1].map((v, i) => v + (b[1][i] - v) * t);
+    const l = a[2].map((v, i) => v + (b[2][i] - v) * t);
+    const dr = 0.05;
+    p[0] += (vn(n * 0.045) - 0.5) * dr; p[1] += (vn(n * 0.045 + 40) - 0.5) * dr * 0.6;
+    return {p, l};
+  };
+}
+const SHOTS = [
+  {f0: 0, cam: camKeys(0, [[0, [14, 3.2, 34], [0, 36, -5]], [105, [11.5, 4.2, 30], [0, 40, -5]]])},
+  {f0: 106, cam: camKeys(106, [[0, [-13, 2.5, 27], [0, 10, -5]], [95, [-11, 3.5, 25], [0, 54, -5]]])},
+  {f0: 202, cam: camKeys(202, [[0, [-0.7, 2.2, 23.5], [-0.7, 1.7, 6.8]], [104, [-0.5, 2.1, 21.5], [-0.7, 1.7, 6.8]]])},
+  {f0: 307, cam: camKeys(307, [[0, [1.9, 1.8, 9.6], [-1, 1.6, 6.0]], [118, [0.6, 1.9, 8.8], [-1, 1.7, 5.9]]])},
+  {f0: 426, cam: camKeys(426, [[0, [3.9, 1.8, 3.2], [-0.2, 1.7, -3.6]], [103, [3.4, 1.7, 2.2], [-0.2, 1.8, -3.8]]])},
+  {f0: 530, cam: camKeys(530, [[0, [-10.6, 1.6, 10.5], [-5.8, 1.5, 3.8]], [83, [-10.0, 1.7, 9.6], [-5.8, 1.7, 3.8]]])},
+  {f0: 614, cam: camKeys(614, [[0, [-14.5, 3.5, 15.5], [-8.6, 22, -4.6]], [117, [-13.5, 4.5, 14], [-8.6, 23.5, -4.6]]])},
+  {f0: 732, cam: null},   // S8 dynamic (F2 track)
+  {f0: 817, cam: camKeys(817, [[0, [-9.6, 33.8, 5.5], [-4, 32.3, -4.6]], [88, [-9.0, 33.4, 4.2], [-4, 32.2, -4.6]]])},
+  {f0: 906, cam: camKeys(906, [[0, [16.5, 13, 23], [-1, 25, -4]], [120, [15, 15, 21], [-2, 27, -4]]])},
+  {f0: 1027, cam: camKeys(1027, [[0, [-9.2, 33.6, 3.6], [-3.9, 32.4, -4.2]], [89, [-8.6, 33.3, 2.8], [-3.9, 32.3, -4.2]]])},
+  {f0: 1117, cam: null},  // S12 dynamic (F3 track)
+  {f0: 1212, cam: camKeys(1212, [[0, [2.6, 2.0, 10.8], [0.4, 1.3, 3.0]], [74, [2.2, 1.9, 10.0], [0.4, 1.3, 3.0]]])},
+  {f0: 1287, cam: camKeys(1287, [[0, [-3.1, 1.85, 7.6], [-2.1, 1.6, 4.7]], [107, [-2.9, 1.82, 7.3], [-2.1, 1.6, 4.7]]])},
+  {f0: 1395, cam: camKeys(1395, [[0, [-0.4, 1.52, 8.8], [-2.2, 1.38, 4.6]], [73, [-0.1, 1.50, 8.4], [-2.2, 1.38, 4.6]]])},
+  {f0: 1469, cam: camKeys(1469, [[0, [0.6, 2.7, 14.5], [0, 4.5, -4]], [123, [0.4, 3.4, 13.0], [0, 6, -4]]])},
+  {f0: 1593, cam: camKeys(1593, [[0, [19, 5.5, 41], [0, 32, -5]], [79, [16.5, 6.5, 35], [0, 34, -5]]])},
+];
+function shotIdx(n) { let i = 0; for (let k = 0; k < SHOTS.length; k++) if (n >= SHOTS[k].f0) i = k; return i; }
+function shotCam(i, n) {
+  if (i === 7) { const c = F2.g.position.clone(); c.y += 1.0; return {p: [c.x + 4.8, c.y + 0.5, c.z + 5.4], l: [c.x, c.y + 0.2, c.z]}; }
+  if (i === 11) { const c = F3.g.position.clone(); c.y += 1.0; return {p: [c.x - 6.4, c.y + 0.4, c.z + 4.6], l: [c.x, c.y + 0.2, c.z]}; }
+  return SHOTS[i].cam(n);
+}
+function camPose(n) {
+  const i = shotIdx(n);
+  let pose = shotCam(i, n);
+  const cut = SHOTS[i].f0;
+  if (i > 0 && n - cut < 9) {                       // 9-frame cut blend (rockets V2 sabak)
+    const prev = shotCam(i - 1, cut - 1);
+    const k = ss(0, 9, n - cut);
+    pose = {p: pose.p.map((v, j) => prev.p[j] + (v - prev.p[j]) * k), l: pose.l.map((v, j) => prev.l[j] + (v - prev.l[j]) * k)};
+  }
+  return pose;
+}
+
+/* ================= DIRECTOR TICK ================= */
+const _v1 = V3(), _v2 = V3(), _q1 = new THREE.Quaternion();
+const ROTX_BACK = new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), -0.42);
+const ROTY_055 = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), 0.85);
+let lastCurve = null;
+const speakClosed = {F1: false, F2: false, F3: false};
+function closeSpeak(fig, key) { if (!speakClosed[key]) { fig.speak.update({vis: 'M', open: 0, cheek: 0.12, brow: 0, look: 0, blink: 0, jaw: 0}); speakClosed[key] = true; } }
+function talkFace(fig, key, P, words, t0, n, look) {
+  speakClosed[key] = false;
+  if (words) { const lt = n / 30 - t0; const [vis] = v4VisAt(words, lt, fig.seed); const open = v4SpeechOpen(words, lt, fig.seed);
+    fig.speak.update({vis, open, cheek: 0.3 + 0.55 * open, brow: P.brow, look: look || 0, blink: P.blink, jaw: 0.011 * open});
+  } else fig.speak.update({vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: P.look || 0, blink: P.blink, jaw: P.jaw});
+}
+function nozzleBaseWorld() { return F1.torso.localToWorld(V3(0.05, 0.39, 0.50)); }
+
+function tick(n) {
+  const st = applyLadder(n);
+  /* --- roots --- */
+  const setRoot = (fig, tr) => { const r = tr(n); fig.g.position.copy(r.p); fig.g.rotation.set(0, r.yaw, 0); };
+  const f2Ladder = n >= 640 && n <= 1179, f3Ladder = n >= 640 && n <= 1207, momLadder = n >= 1160 && n <= 1211;
+  const blendRoot = (fig, tr, k) => { // ground root -> current (climber) root, k=0..1
+    const r = tr(n); const gp = fig.g.position.clone(), gq = fig.g.quaternion.clone();
+    fig.g.position.copy(r.p).lerp(gp, k);
+    fig.g.quaternion.setFromAxisAngle(V3(0, 1, 0), r.yaw).slerp(gq, k);
+  };
+  if (f2Ladder) { climberRoot(F2, F2_S(n), st); if (n < 652) blendRoot(F2, F2_ROOT, ss(640, 652, n)); } else setRoot(F2, F2_ROOT);
+  if (f3Ladder) { climberRoot(F3, f3S(n, st), st); if (n < 652) blendRoot(F3, F3_ROOT, ss(640, 652, n)); } else setRoot(F3, F3_ROOT);
+  if (momLadder) { climberRoot(MOM, MOM_S(n), st); if (n < 1170) blendRoot(MOM, MOM_ROOT, ss(1160, 1170, n)); } else setRoot(MOM, MOM_ROOT);
+  if (n >= 1027 && n <= 1085) { // handover ke liye MOM khidki se bahar jhukti hai (platform ki taraf)
+    const e = ss(1027, 1052, n) * (1 - ss(1062, 1085, n));
+    MOM.g.position.x += 0.10 * e; MOM.g.position.z += 0.45 * e;
+  }
+  setRoot(F1, F1_ROOT); setRoot(ELD, ELD_ROOT); setRoot(W1, W1_ROOT); setRoot(W2, W2_ROOT);
+  MOM.g.visible = n >= 810; CHILD.g.visible = n >= 817;
+  coil.visible = n >= 202 && n <= 425; axe.visible = n >= 202 && n <= 425; binocG.visible = n >= 307 && n <= 425;
+
+  /* --- poses --- */
+  let P;
+  P = v4PoseAt(F1, n);
+  if (n >= 424 && n <= 452) { // breach kick (darwaza lat)
+    const kk = ss(424, 434, n) * (1 - ss(442, 452, n));
+    P.lR = [P.lR[0] + (1.45 - P.lR[0]) * kk, P.lR[1] + (-0.55 - P.lR[1]) * kk, P.lR[2] + (0.75 - P.lR[2]) * kk, 0];
+    P.lean += 0.16 * kk;
+  }
+  if (n >= 307 && n <= 401) { // binoc fix: haath asal aankh ki height par (0.90), prop ke saath
+    P.qL = v4TorsoIK(-1, -0.095, 0.90, 0.24, [-0.4, -1, 0.15]); P.hL = 'fist';
+    P.qR = v4TorsoIK(1, 0.095, 0.90, 0.24, [0.4, -1, 0.15]); P.hR = 'fist';
+    P.lookY = 0.55; P.turn = 0.15;
+  }
+  if (n >= 530 && n <= 731) { // hose grip: dono haath nozzle par (torso-IK), upar aim
+    P.lean = -0.20; P.lookY = 0.85;
+    P.qL = v4TorsoIK(-1, -0.02, 0.40, 0.44, [-0.55, -0.35, -0.25]); P.hL = 'fist';
+    P.qR = v4TorsoIK(1, 0.12, 0.38, 0.47, [0.6, -0.35, -0.2]); P.hR = 'fist';
+    legTo(P, -1, -0.13, -0.548, 0.16); legTo(P, 1, 0.15, -0.553, -0.14);
+  }
+  v4ApplyPose(F1, P); const P1 = P;
+  if (f2Ladder) {
+    const ds = F2_S(Math.min(1179, n + 1)) - F2_S(Math.max(640, n - 1));
+    P = climbPose(F2, n, {s: F2_S(n), moving: Math.abs(ds) > 0.002 ? 1 : 0, radio: n >= 735 && n <= 813, lookUp: 0.4, turn: (n >= 735 && n <= 813) ? 0.35 : 0});
+  } else {
+    P = v4PoseAt(F2, n);
+    if (n >= 521 && n <= 529) { P.qL = v4TorsoIK(-1, -0.12, 0.18, 0.36, [-0.7, -0.3, 0.1]); P.qR = v4TorsoIK(1, 0.12, 0.18, 0.36, [0.7, -0.3, 0.1]); P.lean = 0.22; }
+  }
+  v4ApplyPose(F2, P); const P2 = P;
+  const childWithF3 = n >= 1052 && n <= 1211, childWithMom = (n >= 817 && n < 1052) || n >= 1212;
+  if (f3Ladder) {
+    const sNow = f3S(n, st);
+    const ds = F3_S(Math.min(1207, n + 1)) - F3_S(Math.max(640, n - 1));
+    P = climbPose(F3, n, {s: sNow, moving: (n >= 1027 && n <= 1150) ? 0 : (Math.abs(ds) > 0.002 ? 1 : 0),
+      carry: childWithF3, carryT: [[-0.02, 0.34, 0.41], [0.27, 0.30, 0.43]], reach: n >= 1027 && n <= 1051, lookUp: childWithF3 ? 0.15 : 0.55});
+    if (n >= 1052 && n <= 1062) { // handover: F3 ke haath bacche ki pelvis ko track karein
+      const tg = torsoTarget(F3, childPelvisNow(n));
+      P.qL = v4TorsoIK(-1, tg[0] - 0.06, tg[1], tg[2], [-0.62, -0.42, 0.18]); P.hL = 'open';
+      P.qR = v4TorsoIK(1, tg[0] + 0.06, tg[1], tg[2], [0.62, -0.42, 0.18]); P.hR = 'open';
+    }
+  } else {
+    P = v4PoseAt(F3, n);
+    if (n >= 521 && n <= 613) { P.qL = v4TorsoIK(-1, -0.13, 0.28, 0.42, [-0.7, -0.3, 0.1]); P.qR = v4TorsoIK(1, 0.13, 0.28, 0.42, [0.7, -0.3, 0.1]); P.lean = 0.26;
+      legTo(P, -1, -0.14, -0.545, 0.17); legTo(P, 1, 0.16, -0.55, -0.15); }
+    if (n >= 1208 && n <= 1211) { P.qL = CRADLE_L(); P.qR = CRADLE_R(); P.hL = 'fist'; P.hR = 'fist'; } // truck par bhi baccha godi me hi hai
+  }
+  v4ApplyPose(F3, P); const P3 = P;
+  if (momLadder) { P = climbPose(MOM, n, {s: MOM_S(n), moving: 1, lookUp: 0.2}); }
+  else { P = v4PoseAt(MOM, n); if (childWithMom && n >= 817) { P.qL = CRADLE_L(); P.qR = CRADLE_R(); }
+    if (n >= 1052 && n <= 1062) { // handover: MOM ke haath bhi bacche ko track karein (chhodti nahi jab tak F3 pakad na le)
+      const tg = torsoTarget(MOM, childPelvisNow(n));
+      P.qL = v4TorsoIK(-1, tg[0] - 0.06, tg[1], tg[2], [-0.62, -0.42, 0.18]); P.hL = 'open';
+      P.qR = v4TorsoIK(1, tg[0] + 0.06, tg[1], tg[2], [0.62, -0.42, 0.18]); P.hR = 'open';
+    } }
+  v4ApplyPose(MOM, P);
+  v4ApplyPose(ELD, v4PoseAt(ELD, n));
+  v4ApplyPose(W1, v4PoseAt(W1, n));
+  v4ApplyPose(W2, v4PoseAt(W2, n));
+  scene.updateMatrixWorld(true);
+
+  /* --- child anchor --- */
+  if (CHILD.g.visible) {
+    const aM = MOM.g.localToWorld(V3(0, 0.94, 0.46)), aF = F3.g.localToWorld(V3(0.22, 1.00, 0.34));
+    let ap, cq;
+    if (n < 1052) { ap = aM; cq = MOM.g.quaternion; }
+    else if (n > 1062 && n <= 1211) { ap = aF; cq = F3.g.quaternion; }
+    else if (n > 1211) { ap = aM; cq = MOM.g.quaternion; }
+    else { const k = ss(1052, 1062, n); ap = aM.clone().lerp(aF, k); cq = MOM.g.quaternion.clone().slerp(F3.g.quaternion, k); }
+    CHILD.g.position.copy(ap);
+    CHILD.g.quaternion.copy(cq);
+    if (cq === F3.g.quaternion || (n > 1052 && n <= 1211)) CHILD.g.quaternion.multiply(ROTY_055);
+    CHILD.g.quaternion.multiply(ROTX_BACK);
+    v4ApplyPose(CHILD, childPose(n));
+    scene.updateMatrixWorld(true);
+  }
+
+  /* --- hose + nozzle + jet + steam --- */
+  lastCurve = null;
+  if (n >= 426 && n <= 731) {
+    let pts;
+    if (n <= 529) {
+      pts = [PUMP, V3(3.4, 0.07, 9.2), V3(1.8, 0.07, 5.4),
+             F2.g.localToWorld(V3(0, 1.0, 0.35)), F3.g.localToWorld(V3(0, 1.0, 0.35)), F3.g.localToWorld(V3(0.1, 0.85, 0.55))];
+    } else {
+      const wm = F3.armL.wr.getWorldPosition(V3()).add(F3.armR.wr.getWorldPosition(V3())).multiplyScalar(0.5);
+      pts = [PUMP, V3(2.8, 0.07, 8.4), V3(-1.6, 0.07, 6.6), V3(-4.9, 0.25, 5.6), wm, V3(-5.2, 0.5, 4.3), nozzleBaseWorld()];
+    }
+    const curve = new THREE.CatmullRomCurve3(pts); lastCurve = curve;
+    const pulse = n >= 530 ? 1 + 0.13 * Math.max(0, Math.sin((n - 530) * 0.5)) * Math.exp(-(n - 530) / 25) : 1;
+    const geo = new THREE.TubeGeometry(curve, 42, 0.055 * pulse, 7, false);
+    if (!hoseMesh) { hoseMesh = new THREE.Mesh(geo, hoseMat); hoseMesh.castShadow = true; scene.add(hoseMesh); }
+    else { hoseMesh.geometry.dispose(); hoseMesh.geometry = geo; }
+    hoseMesh.visible = true;
+  } else if (hoseMesh) hoseMesh.visible = false;
+  if (n >= 530 && n <= 731) {
+    nozzleG.visible = true;
+    const base = nozzleBaseWorld();
+    const dir = V3(0, 0.5, 1).normalize().applyQuaternion(F1.torso.getWorldQuaternion(_q1));
+    nozzleG.position.copy(base).addScaledVector(dir, -0.08);
+    nozzleG.quaternion.setFromUnitVectors(V3(0, 0, 1), dir);
+    const tip = base.clone().addScaledVector(dir, 0.36);
+    const tmax = n < 614 ? 0.55 * ss(596, 614, n) : 1;
+    jet.visible = n >= 596;
+    if (jet.visible) {
+      const ctrl = tip.clone().lerp(POCKET, 0.5); ctrl.y += tip.distanceTo(POCKET) * 0.16;
+      const pa = jetGeo.attributes.position.array;
+      for (let i = 0; i < JET_N; i++) {
+        const t = (i / (JET_N - 1)) * tmax, u = 1 - t;
+        const px = u * u * tip.x + 2 * u * t * ctrl.x + t * t * POCKET.x;
+        const py = u * u * tip.y + 2 * u * t * ctrl.y + t * t * POCKET.y;
+        const pz = u * u * tip.z + 2 * u * t * ctrl.z + t * t * POCKET.z;
+        const j = (0.08 + 0.55 * t) * (0.5 + t);
+        pa[i * 3] = px + (hash1(i * 3.3 + Math.floor(n / 2)) - 0.5) * j;
+        pa[i * 3 + 1] = py + (hash1(i * 7.1 + Math.floor(n / 2)) - 0.5) * j;
+        pa[i * 3 + 2] = pz + (hash1(i * 5.7 + Math.floor(n / 2)) - 0.5) * j;
+      }
+      jetGeo.attributes.position.needsUpdate = true;
+    }
+    for (const s of STEAMS) {
+      const on = n >= 620; s.sp.visible = on;
+      if (on) { const cyc = ((n - 620) / 33 + s.seed) % 1;
+        s.sp.position.set(POCKET.x + (hash1(s.seed * 91) - 0.5) * 2.4, POCKET.y + cyc * 2.4, POCKET.z + 0.9);
+        const sc = 1.2 + cyc * 4.4; s.sp.scale.set(sc, sc, 1);
+        s.sp.material.opacity = 0.40 * (1 - cyc) * ss(620, 634, n); }
+    }
+  } else { nozzleG.visible = false; jet.visible = false; for (const s of STEAMS) s.sp.visible = false; }
+
+  /* --- speak faces --- */
+  if (n >= 429 && n <= 527) talkFace(F1, 'F1', P1, null, 0, n, 0); else if (n >= 1398 && n <= 1466) talkFace(F1, 'F1', P1, null, 0, n, 0); else closeSpeak(F1, 'F1');
+  if (n >= 735 && n <= 813) talkFace(F2, 'F2', P2, WORDS_L8, 24.516, n, 0.25); else closeSpeak(F2, 'F2');
+  if (n >= 1030 && n <= 1113) talkFace(F3, 'F3', P3, WORDS_L11, 34.331, n, 0.1); else closeSpeak(F3, 'F3');
+
+  /* --- FX --- */
+  const recoil = 1 - 0.5 * ss(626, 690, n);
+  for (const f of FLAMES) {
+    const rec = f.pocket ? recoil : 1;
+    const fl = 0.88 + 0.30 * vn(n * 0.55 + f.seed * 9);
+    f.spr.scale.set(1.5 * f.s * fl * rec, 2.9 * f.s * (0.9 + 0.35 * vn(n * 0.4 + f.seed * 3)) * rec, 1);
+    f.spr2.scale.set(0.8 * f.s * fl * rec, 1.7 * f.s * (0.9 + 0.3 * vn(n * 0.5 + f.seed * 5)) * rec, 1);
+  }
+  for (const s of SMOKES) {
+    const cyc = ((n / 30) / s.period + s.seed) % 1;
+    s.spr.position.set(s.bx + s.drift * cyc + Math.sin(cyc * 5 + s.seed * 9) * 1.2, s.by + cyc * 17, s.bz + cyc * 1.5);
+    const sc = 5 + cyc * 13; s.spr.scale.set(sc, sc * 0.8, 1);
+    s.spr.material.opacity = 0.30 * Math.sin(Math.PI * Math.min(1, cyc * 1.12));
+  }
+  { const pa = EMBERS.pts.geometry.attributes.position.array;
+    for (let i = 0; i < EMBERS.n; i++) { const sd = EMBERS.sd[i];
+      pa[i * 3] = -16 + 32 * hash1(i * 3.7) + Math.sin(n * 0.02 + i) * 1.5;
+      pa[i * 3 + 1] = 42 + ((sd * 90 + n * 0.5) % 88);
+      pa[i * 3 + 2] = -4 + 6 * hash1(i * 9.1); }
+    EMBERS.pts.geometry.attributes.position.needsUpdate = true; }
+  for (const s of STROBES) s.sp.material.opacity = ((Math.floor(n / 7) + (s.col === 0xff2213 ? 0 : 1)) % 2 === 0) ? 0.8 : 0;
+  warnLight.visible = (n % 40) < 22;
+  fireLight1.intensity = 900 * (0.85 + 0.3 * vn(n * 0.5));
+  fireLight2.intensity = 500 * (0.85 + 0.3 * vn(n * 0.5 + 31)) * (1 - 0.55 * ss(626, 690, n));
+  lobbyDoor.rotation.y = -1.85 * ss(429, 448, n);
+
+  /* --- camera --- */
+  const cp = camPose(n);
+  camera.position.set(cp.p[0], cp.p[1], cp.p[2]);
+  camera.lookAt(cp.l[0], cp.l[1], cp.l[2]);
+}
+function renderFrame(n) { tick(n); renderer.render(scene, camera); }
+window.__renderFrame = renderFrame;
+window.__READY = true;
+window.__DBG = {F1, F2, F3, MOM, ELD, CHILD, ladderState, ladPoint, nozzleBaseWorld, THREE, camera, scene};
+console.log('SCENE_OK firefighters film layer ready, frames=' + TOTAL_FRAMES);
+if (!AUDIT_ONLY) {
+  const q = new URLSearchParams(location.search);
+  renderFrame(parseInt(q.get('frame') || '0') || 0);
+  console.log('FILM_OK');
+}
+
+/* ================= PHYSICS AUDIT (AUDIT_ONLY) =================
+   Har frame render karke scene graph se NAAP: boot soles, walk glide
+   (V5 root-speed law), climb boot/hand vs rungs, nozzle grip, hose
+   brace, child contact, clearances, duplicate frames, saturation. */
+if (AUDIT_ONLY) {
+  renderer.setSize(360, 640, false); // audit = scene-graph numbers; chhota render = tez pass (hash/sats isi se)
+  const R = {minSole: 1e9, glideMax: 0, climbBootMax: 0, climbHandMax: 0, gripMax: 0, braceMax: 0,
+             childHandMax: 0, childClearMin: 1e9, childClearMax: 0, pairMin: 1e9, facadeViol: 0,
+             tipClearMin: 1e9, doorMin: 1e9, dup: 0, sats: []};
+  const cv = document.createElement('canvas'); cv.width = 54; cv.height = 96;
+  const cx = cv.getContext('2d', {willReadFrequently: true});
+  let prevHash = '';
+  const W = (o) => o.getWorldPosition(V3());
+  const soleOf = (fig) => Math.min(W(fig.legL.ank).y, W(fig.legR.ank).y) - 0.075;
+  const supportOf = (fig, n) => {
+    if (fig === ELD) return n < 1212 ? 18.81 : 0;
+    if (fig === W1) return 9.92; if (fig === W2) return 16.12;
+    if (fig === MOM) return n < 1160 ? 31.52 : 0;
+    if (fig === F2 && n >= 1180 && n <= 1211) return 3.32;
+    if (fig === F3 && n >= 1208 && n <= 1211) return 3.32;
+    return 0;
+  };
+  const walkWin = (fig, n) => {
+    const wins = fig === F1 ? [[432, 520, null], [1479, 1588, [2.02, 1.25]], [1593, 1640, [1.46, 0.8]]]
+      : fig === F2 ? [[432, 520, [2.02, 1.25]], [1479, 1588, [2.09, 1.25]], [1593, 1640, [1.57, 0.8]]]
+      : fig === F3 ? [[432, 520, [2.07, 1.3]], [1479, 1588, [2.17, 1.3]], [1593, 1640, [1.43, 0.8]]] : [];
+    for (const w of wins) if (n >= w[0] && n <= w[1] && w[2]) return [w[2][0], w[2][1], w[0]];
+    return null;
+  };
+  const prevPos = {};
+  for (let n = 0; n < TOTAL_FRAMES; n++) {
+    if (n % 200 === 0) console.log('AUDIT_PROGRESS', n);
+    renderFrame(n);
+    const st = ladderState(n);
+    // boot soles (ground/support figures)
+    const groundFigs = [];
+    if (!(n >= 640 && n <= 1179)) groundFigs.push(F2);
+    if (!(n >= 640 && n <= 1207)) groundFigs.push(F3);
+    if (!(n >= 1160 && n <= 1211)) groundFigs.push(MOM);
+    groundFigs.push(F1, ELD, W1, W2);
+    for (const f of groundFigs) { if (f === MOM && n < 810) continue; R.minSole = Math.min(R.minSole, soleOf(f) - supportOf(f, n)); }
+    // walk glide
+    for (const f of [F1, F2, F3]) {
+      const w = walkWin(f, n);
+      const key = f === F1 ? 'F1' : f === F2 ? 'F2' : 'F3';
+      if (w && prevPos[key] && n > w[2]) {
+        const sp = f.g.position.distanceTo(prevPos[key]) * 30;
+        const dev = Math.abs(sp - v5RootSpeed(w[0], w[1])) / v5RootSpeed(w[0], w[1]);
+        if (dev > R.glideMax) { R.glideMax = dev; R.glideAt = n; }
+      }
+      prevPos[key] = f.g.position.clone();
+    }
+    // climb checks
+    const climbCheck = (fig, sArr, skipHands) => {
+      for (const leg of [fig.legL, fig.legR]) {
+        const b = W(leg.ank); const d = Math.min(Math.max((b.clone().sub(LAD_BASE)).dot(st.dir), 0), st.drawn);
+        R.climbBootMax = Math.max(R.climbBootMax, b.distanceTo(ladPoint(d, 0.17)));
+      }
+      if (!skipHands) for (const arm of [fig.armL, fig.armR]) {
+        const wr = W(arm.wr); const d = (wr.clone().sub(LAD_BASE)).dot(st.dir);
+        const ry = Math.min(Math.max(Math.round((d - 0.2) / 0.36) * 0.36 + 0.2, 0.2), st.drawn);
+        const hd2 = wr.distanceTo(ladPoint(ry, 0.17));
+        if (hd2 > R.climbHandMax) { R.climbHandMax = hd2; R.climbHandAt = n; }
+      }
+    };
+    if (n >= 653 && n <= 1179) climbCheck(F2, null, n >= 735 && n <= 813);   // radio frames: sirf left hand (neeche alag se naapa)
+    if (n >= 653 && n <= 1207) climbCheck(F3, null, n >= 1027 && n <= 1211);
+    if (n >= 1171 && n <= 1211) climbCheck(MOM, null, false);
+    if (n >= 735 && n <= 813) { // F2 radio hand is at his ear by design — left hand only
+      const wr = W(F2.armL.wr); const d = (wr.clone().sub(LAD_BASE)).dot(st.dir);
+      const ry = Math.min(Math.max(Math.round((d - 0.2) / 0.36) * 0.36 + 0.2, 0.2), st.drawn);
+      const hd3 = wr.distanceTo(ladPoint(ry, 0.17));
+      if (hd3 > R.climbHandMax) { R.climbHandMax = hd3; R.climbHandAt = n; }
+    }
+    // nozzle grip
+    if (n >= 530 && n <= 731) {
+      const gL = F1.torso.localToWorld(V3(-0.02, 0.40, 0.44)), gR = F1.torso.localToWorld(V3(0.12, 0.38, 0.47));
+      R.gripMax = Math.max(R.gripMax, W(F1.armL.wr).distanceTo(gL), W(F1.armR.wr).distanceTo(gR));
+    }
+    // hose brace (F3 wrists vs hose curve)
+    if (n >= 530 && n <= 613 && lastCurve) {
+      for (const arm of [F3.armL, F3.armR]) { const wr = W(arm.wr); let m = 1e9;
+        for (let i = 0; i <= 24; i++) m = Math.min(m, wr.distanceTo(lastCurve.getPoint(i / 24)));
+        R.braceMax = Math.max(R.braceMax, m); }
+    }
+    // child contact / clearance
+    if (n >= 817) {
+      const cp = W(CHILD.pelvis);
+      const carriers = (n >= 1052 && n <= 1062) ? [MOM, F3] : [(n >= 1052 && n <= 1211) ? F3 : MOM];
+      R._hd = 1e9; R._cd = 1e9;
+      for (const carrier of carriers) {
+        const chest = carrier.torso.localToWorld(V3(0, 0.45, 0.1));
+        R._hd = Math.min(R._hd, W(carrier.armL.wr).distanceTo(cp), W(carrier.armR.wr).distanceTo(cp));
+        R._cd = Math.min(R._cd, cp.distanceTo(chest));
+      }
+      if (R._hd > R.childHandMax) { R.childHandMax = R._hd; R.childHandAt = n; }
+      R.childClearMin = Math.min(R.childClearMin, R._cd); if (R._cd > R.childClearMax) { R.childClearMax = R._cd; R.childClearAt = n; }
+    }
+    // facade + pairwise clearances (street figures)
+    const street = [F1];
+    if (!(n >= 640 && n <= 1179)) street.push(F2);
+    if (!(n >= 640 && n <= 1207)) street.push(F3);
+    if (n >= 1212) street.push(MOM, ELD);
+    for (const f of street) if (f.g.position.z < -4.55 && f.g.position.y < 2) R.facadeViol++;
+    for (let i = 0; i < street.length; i++) for (let j = i + 1; j < street.length; j++) {
+      const a = street[i].g.position, b = street[j].g.position;
+      R.pairMin = Math.min(R.pairMin, Math.hypot(a.x - b.x, a.z - b.z));
+    }
+    // ladder tip clearance to facade
+    R.tipClearMin = Math.min(R.tipClearMin, ladPoint(st.drawn, 0.17).z - FACE_Z);
+    // door clearance during breach
+    if (n >= 430 && n <= 470) {
+      const hinge = V3(-1.35, 0, FACE_Z + 0.06), far = lobbyDoor.localToWorld(V3(2.7, 0, 0));
+      const p = F1.g.position; const ab = far.clone().sub(hinge); const t = Math.min(1, Math.max(0, p.clone().sub(hinge).dot(ab) / ab.lengthSq()));
+      R.doorMin = Math.min(R.doorMin, p.distanceTo(hinge.clone().addScaledVector(ab, t)));
+    }
+    // duplicate-frame hash + saturation samples
+    cx.drawImage(renderer.domElement, 0, 0, 54, 96);
+    const img = cx.getImageData(0, 0, 54, 96).data;
+    let h = '';
+    for (let i = 0; i < img.length; i += 64) h += String.fromCharCode(img[i] >> 3, img[i + 1] >> 3, img[i + 2] >> 3);
+    if (h === prevHash) R.dup++; prevHash = h;
+    if ([100, 300, 700, 1000, 1400].includes(n)) {
+      let sat = 0, cnt = 0;
+      for (let i = 0; i < img.length; i += 16) {
+        const r = img[i] / 255, g = img[i + 1] / 255, b = img[i + 2] / 255;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        sat += mx === 0 ? 0 : (mx - mn) / mx; cnt++;
+      }
+      R.sats.push(+(sat / cnt).toFixed(3));
+    }
+  }
+  R.minSole = +R.minSole.toFixed(4); R.glideMax = +(R.glideMax * 100).toFixed(1);
+  R.climbBootMax = +R.climbBootMax.toFixed(3); R.climbHandMax = +R.climbHandMax.toFixed(3);
+  R.gripMax = +R.gripMax.toFixed(3); R.braceMax = +R.braceMax.toFixed(3);
+  R.childHandMax = +R.childHandMax.toFixed(3); R.childClearMin = +R.childClearMin.toFixed(3); R.childClearMax = +R.childClearMax.toFixed(3);
+  R.pairMin = +R.pairMin.toFixed(3); R.tipClearMin = +R.tipClearMin.toFixed(3); R.doorMin = +R.doorMin.toFixed(3);
+  const fail = R.minSole < -0.012 || R.glideMax > 12 || R.climbBootMax > 0.55 || R.climbHandMax > 0.40 ||
+    R.gripMax > 0.10 || R.braceMax > 0.16 || R.childHandMax > 0.42 || R.childClearMin < 0.18 || R.childClearMax > 0.85 ||
+    R.pairMin < 0.32 || R.facadeViol > 0 || R.tipClearMin < 0.25 || R.doorMin < 0.02 || R.dup > 0;
+  console.log('AUDIT_JSON ' + JSON.stringify(R));
+  console.log(fail ? 'PHYSICS_FAIL' : 'PHYSICS_OK');
+  window.__AUDIT_DONE = true;
+}
+</script>
+</body>
+</html>
