@@ -1,0 +1,1988 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>6 Miners vs 1 Collapsing Tunnel — FILM</title>
+<style>html,body{margin:0;padding:0;background:#050403;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+
+/* ============ 6 MINERS vs 1 COLLAPSING TUNNEL — world base ============
+   Underground gallery (z +30 portal .. -6) + PLUG (z -6..-10, real
+   crawl-through passage, rubble door inside) + trapped chamber
+   (z -10..-42, face at -42). Strata rock, timber sets, rails, tubs.
+   Methods: warships V6 recipe (PBR + PMREM, ACES, PCFSoft, procedural
+   canvas textures). Timed layer (film_layer.js) drives everything as
+   a pure function of frame n. */
+
+// ============ RENDERER ============
+const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+renderer.setPixelRatio(1);
+renderer.setSize(1080, 1920);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0b0705, 0.016);
+const camera = new THREE.PerspectiveCamera(58, 1080 / 1920, 0.5, 400);
+
+// ============ HELPERS ============
+function canvasTex(w, h, fn, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  fn(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+let seed = 41;
+function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+function rr(a, b) { return a + rnd() * (b - a); }
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const ss = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+function hash1(k) { const s = Math.sin(k * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function vn(x) { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  return hash1(i) * (1 - u) + hash1(i + 1) * u; }
+
+// ============ PMREM ENV (dim warm void — underground reflections) ============
+const envMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `
+    varying vec3 vDir;
+    void main(){
+      float h = clamp(vDir.y, -1.0, 1.0);
+      vec3 col = mix(vec3(0.10, 0.07, 0.045), vec3(0.035, 0.028, 0.022), smoothstep(-0.4, 0.7, h));
+      col += vec3(0.30, 0.20, 0.10) * pow(max(dot(normalize(vDir), normalize(vec3(0.2, 0.5, 0.8))), 0.0), 6.0) * 0.5;
+      gl_FragColor = vec4(col, 1.0);
+    }`
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16), envMat));
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const es = new THREE.Scene();
+  es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), envMat.clone()));
+  scene.environment = pmrem.fromScene(es, 0.04).texture;
+  scene.environmentIntensity = 0.32;
+}
+
+// ============ LIGHTS (base rig; lamp spots film layer se aate hain) ============
+scene.add(new THREE.HemisphereLight(0x4a3b28, 0x0c0906, 0.22));
+scene.add(new THREE.AmbientLight(0x241a10, 0.16));
+const chamberKey = new THREE.PointLight(0xffb45e, 200, 34, 1.9); chamberKey.position.set(0, 3.0, -22);
+chamberKey.castShadow = true; chamberKey.shadow.mapSize.set(1024, 1024); chamberKey.shadow.bias = -0.004;
+scene.add(chamberKey);
+const digLight = new THREE.PointLight(0xffc06a, 115, 20, 1.9); digLight.position.set(0, 2.4, -11.5); scene.add(digLight);
+const galleryLight = new THREE.PointLight(0xffb45e, 120, 26, 1.9); galleryLight.position.set(0, 2.8, 12); scene.add(galleryLight);
+const portalSun = new THREE.DirectionalLight(0xfff0d0, 3.2);
+portalSun.position.set(6, 14, 60); portalSun.target.position.set(0, 1, 10);
+portalSun.castShadow = true; portalSun.shadow.mapSize.set(2048, 2048);
+portalSun.shadow.camera.left = -25; portalSun.shadow.camera.right = 25;
+portalSun.shadow.camera.top = 25; portalSun.shadow.camera.bottom = -10;
+portalSun.shadow.camera.far = 160; portalSun.shadow.bias = -0.0006; portalSun.shadow.normalBias = 0.4;
+scene.add(portalSun); scene.add(portalSun.target);
+const portalGlowLight = new THREE.PointLight(0xffe9bb, 420, 55, 1.7); portalGlowLight.position.set(0, 3.4, 27); scene.add(portalGlowLight);
+
+// ============ TEXTURES: strata rock, dirt floor, timber ============
+function strataDraw(g, w, h, base) {
+  g.fillStyle = base; g.fillRect(0, 0, w, h);
+  const bands = 9;
+  for (let b = 0; b < bands; b++) {
+    const y0 = b * h / bands, bh = h / bands;
+    const tone = [0.82, 1.0, 0.68, 1.12, 0.9, 1.05, 0.74, 0.96, 0.86][b];
+    g.fillStyle = `rgba(${Math.min(255, 96 * tone) | 0},${Math.min(255, 78 * tone) | 0},${Math.min(255, 58 * tone) | 0},0.55)`;
+    g.beginPath(); g.moveTo(0, y0);
+    for (let x = 0; x <= w; x += 32) g.lineTo(x, y0 + Math.sin(x * 0.011 + b * 2.4) * 7 + Math.sin(x * 0.043 + b) * 3);
+    g.lineTo(w, y0 + bh); g.lineTo(0, y0 + bh); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(20,14,8,0.5)'; g.fillRect(0, y0 + bh - 2, w, 2);   // band seam shadow
+  }
+  for (let i = 0; i < 15000; i++) { const v = Math.random(); g.fillStyle = v < 0.5 ? 'rgba(0,0,0,0.20)' : 'rgba(214,186,150,0.13)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  for (let i = 0; i < 34; i++) {   // cracks
+    g.strokeStyle = 'rgba(12,8,5,0.65)'; g.lineWidth = 1 + Math.random() * 1.6; g.beginPath();
+    let x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y);
+    for (let sIdx = 0; sIdx < 6; sIdx++) { x += (Math.random() - 0.5) * 26; y += Math.random() * 34; g.lineTo(x, y); }
+    g.stroke();
+  }
+  for (let i = 0; i < 12; i++) {   // iron-oxide streaks
+    const x = Math.random() * w, y = Math.random() * h, len = 40 + Math.random() * 120;
+    const gr = g.createLinearGradient(0, y, 0, y + len);
+    gr.addColorStop(0, 'rgba(146,84,32,0.35)'); gr.addColorStop(1, 'rgba(146,84,32,0)');
+    g.fillStyle = gr; g.fillRect(x, y, 5 + Math.random() * 9, len);
+  }
+}
+const rockTex = canvasTex(1024, 1024, (g, w, h) => strataDraw(g, w, h, '#5d4a36'));
+rockTex.repeat.set(3, 1.4);
+const rockBump = canvasTex(1024, 1024, (g, w, h) => strataDraw(g, w, h, '#808080'), false);
+rockBump.repeat.set(3, 1.4);
+const rockMat = new THREE.MeshStandardMaterial({map: rockTex, bumpMap: rockBump, bumpScale: 0.7, roughness: 0.96, metalness: 0.02, envMapIntensity: 0.35});
+const rockDarkMat = new THREE.MeshStandardMaterial({map: rockTex, bumpMap: rockBump, bumpScale: 0.7, color: 0x8a7a68, roughness: 1, envMapIntensity: 0.25});
+const dirtTex = canvasTex(1024, 1024, (g, w, h) => {
+  g.fillStyle = '#4a3826'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 17000; i++) { const v = Math.random(); g.fillStyle = v < 0.55 ? 'rgba(0,0,0,0.22)' : 'rgba(200,170,128,0.14)'; const s = 1 + Math.random() * 3; g.fillRect(Math.random() * w, Math.random() * h, s, s); }
+  for (let i = 0; i < 240; i++) { g.fillStyle = `rgba(${120 + Math.random() * 60 | 0},${100 + Math.random() * 45 | 0},${70 + Math.random() * 30 | 0},0.5)`; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 2 + Math.random() * 5, 0, 7); g.fill(); }
+});
+dirtTex.repeat.set(2.5, 14);
+const dirtMat = new THREE.MeshStandardMaterial({map: dirtTex, roughness: 1, envMapIntensity: 0.2});
+const timberTex = canvasTex(512, 512, (g, w, h) => {
+  g.fillStyle = '#7a5a34'; g.fillRect(0, 0, w, h);
+  for (let x = 0; x < w; x += 2) { const v = Math.sin(x * 0.32) * 0.5 + Math.sin(x * 0.051 + 2) * 0.5; g.fillStyle = `rgba(${40 + v * 26 | 0},${26 + v * 18 | 0},${10 + v * 8 | 0},0.35)`; g.fillRect(x, 0, 2, h); }
+  for (let i = 0; i < 7; i++) { const x = Math.random() * w, y = Math.random() * h; g.strokeStyle = 'rgba(46,30,12,0.7)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y, 5 + Math.random() * 6, 9 + Math.random() * 10, 0, 0, 7); g.stroke(); }
+  for (let i = 0; i < 2600; i++) { g.fillStyle = 'rgba(30,20,8,0.18)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+});
+const timberMat = new THREE.MeshStandardMaterial({map: timberTex, roughness: 0.88, envMapIntensity: 0.3});
+const timberDarkMat = new THREE.MeshStandardMaterial({map: timberTex, color: 0x9a8468, roughness: 0.92, envMapIntensity: 0.25});
+const steelMat = new THREE.MeshStandardMaterial({color: 0x6a7076, roughness: 0.38, metalness: 0.85, envMapIntensity: 0.8});
+const rustMat = new THREE.MeshStandardMaterial({color: 0x74502c, roughness: 0.8, metalness: 0.3});
+
+// glow / dust sprite textures
+const glowTex = canvasTex(128, 128, (g) => {
+  const rg = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.4, 'rgba(255,255,255,0.4)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+});
+const dustTex = canvasTex(256, 256, (g) => {
+  for (let i = 0; i < 40; i++) { const px = 40 + Math.random() * 176, py = 40 + Math.random() * 176, r = 20 + Math.random() * 48;
+    const rg = g.createRadialGradient(px, py, 0, px, py, r);
+    rg.addColorStop(0, 'rgba(255,255,255,0.5)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.fillRect(px - r, py - r, r * 2, r * 2); }
+});
+
+// ============ TUNNEL SPANS (floor / walls / arch ceiling from boxes) ============
+function buildSpan(z0, z1, W, H) {
+  const g = new THREE.Group();
+  const L = z0 - z1, zc = (z0 + z1) / 2;
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(W + 1.6, 0.2, L), dirtMat);
+  floor.position.set(0, -0.1, zc); floor.receiveShadow = true; g.add(floor);
+  for (const sx of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.7, H + 0.8, L), rockMat);
+    wall.position.set(sx * (W / 2 + 0.3), (H + 0.8) / 2 - 0.35, zc);
+    wall.rotation.z = sx * 0.045; wall.receiveShadow = true; wall.castShadow = true; g.add(wall);
+  }
+  for (let i = 0; i < 3; i++) {   // shallow arch: 3 angled slabs
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(W / 3 + 0.5, 0.55, L), rockMat);
+    const fx = (i - 1) * (W / 3);
+    slab.position.set(fx * 0.92, H + 0.16 - Math.abs(i - 1) * -0.0 + (i === 1 ? 0.34 : 0), zc);
+    slab.rotation.z = (i - 1) * -0.30; slab.castShadow = true; slab.receiveShadow = true; g.add(slab);
+  }
+  scene.add(g);
+  return g;
+}
+buildSpan(30, -6, 5.4, 3.3);      // gallery
+buildSpan(-10, -42, 6.6, 3.7);   // trapped chamber
+// face (end wall)
+{
+  const face = new THREE.Mesh(new THREE.BoxGeometry(8.4, 5.4, 1.2), rockMat);
+  face.position.set(0, 2.2, -42.6); face.castShadow = true; face.receiveShadow = true; scene.add(face);
+}
+
+// ============ TIMBER SETS ============
+function timberSet(z, W, H, broken) {
+  const g = new THREE.Group();
+  for (const sx of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, H, 0.26), timberMat);
+    post.position.set(sx * (W / 2 - 0.25), H / 2, z); post.castShadow = true; post.receiveShadow = true; g.add(post);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.5), timberDarkMat);
+    foot.position.set(sx * (W / 2 - 0.25), 0.07, z); g.add(foot);
+  }
+  if (!broken) {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(W - 0.1, 0.28, 0.3), timberMat);
+    cap.position.set(0, H - 0.12, z); cap.castShadow = true; g.add(cap);
+    for (let i = 0; i < 5; i++) {   // lagging boards above the cap
+      const lag = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.07, 0.24), timberDarkMat);
+      lag.position.set(-W / 2 + 0.6 + i * (W - 1.2) / 4, H + 0.05, z); g.add(lag);
+    }
+  }
+  scene.add(g);
+  return g;
+}
+for (const z of [22.5, 15, 7.5, 0]) timberSet(z, 5.4, 3.3, false);
+for (const z of [-13, -26.5, -33, -39.5]) timberSet(z, 6.6, 3.7, false);
+timberSet(-20, 6.6, 3.7, true);   // the set whose cap beam fails (S8/S9)
+
+// ============ THE DROPPED BEAM (S9 lift target) ============
+const BEAM_PIVOT = new THREE.Vector3(0.15, 3.52, -20);
+const BEAM_LEN = 2.95;
+const beamDrop = new THREE.Group(); beamDrop.position.copy(BEAM_PIVOT); scene.add(beamDrop);
+{
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(BEAM_LEN, 0.28, 0.3), timberMat);
+  beam.position.set(BEAM_LEN / 2, -0.14, 0); beam.castShadow = true; beam.receiveShadow = true; beamDrop.add(beam);
+  const stub = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.28, 0.3), timberMat);   // surviving left half (static)
+  stub.position.set(-1.5, 3.52, -20); stub.castShadow = true; scene.add(stub);
+  // crack splinters at the break
+  for (let i = 0; i < 5; i++) {
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.035, rr(0.2, 0.45), 5), timberDarkMat);
+    sp.position.set(rr(-0.05, 0.2), -0.1 - i * 0.03, rr(-0.1, 0.1)); sp.rotation.z = rr(1.8, 2.6); beamDrop.add(sp);
+  }
+}
+const BEAM_ANGLE_DOWN = -0.685;   // dropped end rests at chest height on rubble
+beamDrop.rotation.z = BEAM_ANGLE_DOWN;
+// rubble mound under the dropped end
+function rockChunk(s, mat) {
+  const m = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), mat || rockDarkMat);
+  m.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+{
+  const mound = new THREE.Group();
+  for (let i = 0; i < 16; i++) {
+    const c = rockChunk(rr(0.22, 0.55));
+    const a = rnd() * Math.PI * 2, rad = rnd() * 0.85;
+    c.position.set(2.85 + Math.cos(a) * rad, 0.18 + rnd() * 0.5 * (1 - rad), -20 + Math.sin(a) * rad * 0.8);
+    mound.add(c);
+  }
+  scene.add(mound);
+}
+// spare props (shoring timbers) leaning at the chamber wall
+const PROP_A = new THREE.Group(), PROP_B = new THREE.Group();
+for (const [grp, x] of [[PROP_A, -3.0], [PROP_B, -2.55]]) {
+  const p = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.1, 0.24), timberMat);
+  p.position.y = 1.55; p.castShadow = true; grp.add(p);
+  grp.position.set(x, 0, -17.5); grp.rotation.z = 0.16; scene.add(grp);
+}
+
+// ============ RAILS + SLEEPERS + TUBS ============
+{
+  const slpGeo = new THREE.BoxGeometry(2.1, 0.09, 0.42);
+  for (let z = 28; z > -41; z -= 1.6) {
+    if (z < -5 && z > -11) continue;   // plug zone: rails buried
+    const s = new THREE.Mesh(slpGeo, timberDarkMat);
+    s.position.set(0, 0.045, z); s.receiveShadow = true; scene.add(s);
+  }
+  for (const sx of [-1, 1]) for (const [z0, z1] of [[28.5, -5.5], [-10.5, -41]]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, z0 - z1), steelMat);
+    rail.position.set(sx * 0.75, 0.16, (z0 + z1) / 2); scene.add(rail);
+  }
+  function tub(x, z, yaw, fill) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.85, 2.3), rustMat);
+    body.position.y = 0.72; body.castShadow = true; g.add(body);
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.09, 2.42), steelMat);
+    rim.position.y = 1.17; g.add(rim);
+    if (fill) for (let i = 0; i < 7; i++) { const c = rockChunk(rr(0.16, 0.3)); c.position.set(rr(-0.45, 0.45), 1.2, rr(-0.8, 0.8)); g.add(c); }
+    for (const [wx, wz] of [[-0.62, -0.8], [0.62, -0.8], [-0.62, 0.8], [0.62, 0.8]]) {
+      const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 12), steelMat);
+      wh.rotation.z = Math.PI / 2; wh.position.set(wx, 0.19, wz); g.add(wh);
+    }
+    g.position.set(x, 0, z); g.rotation.y = yaw; scene.add(g);
+    return g;
+  }
+  tub(0, 17.5, 0.02, true); tub(0.1, -30, -0.03, false);
+}
+
+// ============ THE PLUG (rock wall z -6..-10 with crawl passage) ============
+const PASS = {x: 0, w: 1.6, h: 1.18, z0: -6, z1: -10};   // passage opening
+{
+  // passage tube: floor slab, side walls, flat ceiling
+  const pFloor = new THREE.Mesh(new THREE.BoxGeometry(PASS.w + 0.5, 0.16, 4.4), dirtMat);
+  pFloor.position.set(0, -0.08, -8); pFloor.receiveShadow = true; scene.add(pFloor);
+  for (const sx of [-1, 1]) {
+    const pw = new THREE.Mesh(new THREE.BoxGeometry(0.5, PASS.h + 0.3, 4.4), rockMat);
+    pw.position.set(sx * (PASS.w / 2 + 0.25), (PASS.h + 0.3) / 2 - 0.1, -8); pw.castShadow = true; pw.receiveShadow = true; scene.add(pw);
+  }
+  const pCeil = new THREE.Mesh(new THREE.BoxGeometry(PASS.w + 1.0, 0.5, 4.4), rockMat);
+  pCeil.position.set(0, PASS.h + 0.22, -8); pCeil.castShadow = true; scene.add(pCeil);
+  // plug mass: chunks filling the cross-section AROUND the passage, both faces
+  for (const zc of [-6.4, -9.6]) {
+    for (let i = 0; i < 30; i++) {
+      const c = rockChunk(rr(0.5, 1.05));
+      let x = rr(-3.3, 3.3), y = rr(0.2, 3.6);
+      if (Math.abs(x) < PASS.w / 2 + 0.45 && y < PASS.h + 0.4) { x = Math.sign(x || 1) * rr(PASS.w / 2 + 0.5, 3.2); y = rr(0.3, 1.2); }
+      c.position.set(x, y, zc + rr(-0.5, 0.5));
+      c.scale.y = 0.82; scene.add(c);
+    }
+    for (let i = 0; i < 8; i++) {   // lintel row above the passage mouth
+      const c = rockChunk(rr(0.4, 0.7));
+      c.position.set(rr(-0.8, 0.8), PASS.h + rr(0.35, 0.75), zc);
+      scene.add(c);
+    }
+  }
+  for (const zc of [-6.4, -9.6]) {   // top band: ceiling tak koi gap nahi
+    for (let x = -3.1; x <= 3.1; x += 0.78) {
+      const c = rockChunk(rr(0.55, 0.8));
+      c.position.set(x + rr(-0.1, 0.1), 3.42 + rr(-0.08, 0.08), zc + rr(-0.3, 0.3));
+      c.scale.y = 0.9; scene.add(c);
+    }
+  }
+  for (let i = 0; i < 22; i++) {   // plug core fill (mid-depth, unseen mostly)
+    const c = rockChunk(rr(0.6, 1.1));
+    c.position.set(rr(-3.2, 3.2), rr(0.4, 3.4), rr(-9.2, -6.8));
+    if (Math.abs(c.position.x) < 1.1 && c.position.y < 1.5) c.position.x += Math.sign(c.position.x || 1) * 1.6;
+    scene.add(c);
+  }
+  // dig-face spoil slope on the chamber side
+  for (let i = 0; i < 18; i++) {
+    const c = rockChunk(rr(0.18, 0.5));
+    const a = rnd() * Math.PI * 2, rad = rnd() * 1.5;
+    c.position.set(-1.6 + Math.cos(a) * rad * 1.2, 0.1 + rnd() * 0.35 * (1 - rad / 1.8), -11.2 + Math.sin(a) * rad * 0.45);
+    scene.add(c);
+  }
+  // spoil heap (bucket line ka end) chamber right side
+  for (let i = 0; i < 20; i++) {
+    const c = rockChunk(rr(0.2, 0.55));
+    const a = rnd() * Math.PI * 2, rad = rnd() * 1.1;
+    c.position.set(2.3 + Math.cos(a) * rad, 0.15 + rnd() * 0.6 * (1 - rad / 1.4), -17 + Math.sin(a) * rad);
+    scene.add(c);
+  }
+}
+// RUBBLE DOOR: passage ko band karne wala chunk cluster (film layer hilata hai)
+const RUBBLE_DOOR = new THREE.Group(); RUBBLE_DOOR.position.set(0, 0, -8.1); scene.add(RUBBLE_DOOR);
+{
+  const d1 = rockChunk(0.62); d1.position.set(-0.35, 0.5, 0); RUBBLE_DOOR.add(d1);
+  const d2 = rockChunk(0.55); d2.position.set(0.42, 0.42, 0.15); RUBBLE_DOOR.add(d2);
+  const d3 = rockChunk(0.45); d3.position.set(0.02, 0.95, -0.1); RUBBLE_DOOR.add(d3);
+  const d4 = rockChunk(0.34); d4.position.set(-0.55, 0.2, 0.25); RUBBLE_DOOR.add(d4);
+}
+
+// ============ PORTAL + SURFACE BACKDROP (daylight) ============
+{
+  // portal frame timbers
+  const pf = new THREE.Group();
+  for (const sx of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.34, 3.9, 0.34), timberMat);
+    post.position.set(sx * 3.1, 1.95, 30); post.castShadow = true; pf.add(post);
+  }
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.36, 0.4), timberMat);
+  cap.position.set(0, 3.95, 30); cap.castShadow = true; pf.add(cap);
+  scene.add(pf);
+  // surface backdrop: sky gradient + headframe silhouette + spoil heap
+  const bdTex = canvasTex(1024, 1024, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, '#7fb2e8'); gr.addColorStop(0.45, '#bcd6f2'); gr.addColorStop(0.72, '#e8eef2'); gr.addColorStop(0.78, '#8a7a5e'); gr.addColorStop(1, '#5e5040');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    const sg = g.createRadialGradient(w * 0.62, h * 0.30, 8, w * 0.62, h * 0.30, 190);
+    sg.addColorStop(0, 'rgba(255,250,220,1)'); sg.addColorStop(0.25, 'rgba(255,240,190,0.75)'); sg.addColorStop(1, 'rgba(255,240,190,0)');
+    g.fillStyle = sg; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#3c4048';   // headframe (winding tower) silhouette
+    g.beginPath(); g.moveTo(w * 0.10, h * 0.76); g.lineTo(w * 0.17, h * 0.34); g.lineTo(w * 0.24, h * 0.76); g.closePath(); g.fill();
+    g.fillRect(w * 0.115, h * 0.55, w * 0.11, 0.035 * h); g.fillRect(w * 0.13, h * 0.42, w * 0.08, 0.03 * h);
+    g.beginPath(); g.arc(w * 0.17, h * 0.40, w * 0.028, 0, 7); g.fill();
+    g.fillStyle = '#4a4238';   // spoil heap
+    g.beginPath(); g.moveTo(w * 0.55, h * 0.78); g.quadraticCurveTo(w * 0.78, h * 0.52, w * 1.0, h * 0.78); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(60,54,44,0.8)';
+    g.beginPath(); g.moveTo(0, h * 0.78); g.lineTo(w * 0.3, h * 0.78); g.lineTo(w * 0.22, h * 0.66); g.lineTo(w * 0.05, h * 0.70); g.closePath(); g.fill();
+  });
+  const bd = new THREE.Mesh(new THREE.PlaneGeometry(150, 84), new THREE.MeshBasicMaterial({map: bdTex, fog: false}));
+  bd.position.set(0, 20, 78); bd.rotation.y = Math.PI; scene.add(bd);
+  const yard = new THREE.Mesh(new THREE.PlaneGeometry(160, 90),
+    new THREE.MeshStandardMaterial({map: dirtTex, color: 0xbfae94, roughness: 1}));
+  yard.rotation.x = -Math.PI / 2; yard.position.set(0, -0.06, 62); yard.receiveShadow = true; scene.add(yard);
+}
+
+// ============ DUST MOTES (lamp cones me tairti dhool) ============
+const MOTES = (() => {
+  const n = 420, p = new Float32Array(n * 3), sd = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const zone = rnd();
+    if (zone < 0.55) { p[i * 3] = rr(-3, 3); p[i * 3 + 1] = rr(0.2, 3.4); p[i * 3 + 2] = rr(-40, -10); }
+    else if (zone < 0.8) { p[i * 3] = rr(-2.4, 2.4); p[i * 3 + 1] = rr(0.2, 3); p[i * 3 + 2] = rr(-6, 28); }
+    else { p[i * 3] = rr(-0.7, 0.7); p[i * 3 + 1] = rr(0.1, 1.1); p[i * 3 + 2] = rr(-10, -6); }
+    sd[i * 2] = rnd() * 40; sd[i * 2 + 1] = 0.3 + rnd() * 0.7;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({color: 0xffd9a0, size: 0.045, map: glowTex, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false}));
+  pts.frustumCulled = false; scene.add(pts);
+  return {pts, base: p.slice(), sd, n};
+})();
+// dust cloud sprites (collapse bursts — film layer chalata hai)
+const DUSTS = [];
+for (let i = 0; i < 14; i++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: dustTex, color: 0x9a8468, transparent: true, depthWrite: false, opacity: 0}));
+  sp.visible = false; scene.add(sp); DUSTS.push({sp, seed: i / 14});
+}
+
+/* GENERATED by gen_tables.py — haath se edit mat karo */
+const TOTAL_FRAMES = 2201;
+window.__TOTAL_FRAMES = TOTAL_FRAMES;
+const LINES_T = [{"n": 1, "who": "N", "t0": 0.4, "t1": 4.607, "f0": 12, "f1": 138}, {"n": 2, "who": "N", "t0": 4.827, "t1": 9.148, "f0": 145, "f1": 274}, {"n": 3, "who": "N", "t0": 9.367, "t1": 14.464, "f0": 281, "f1": 434}, {"n": 4, "who": "FOR", "t0": 14.684, "t1": 18.313, "f0": 441, "f1": 549}, {"n": 5, "who": "N", "t0": 19.733, "t1": 23.524, "f0": 592, "f1": 706}, {"n": 6, "who": "DIG", "t0": 23.744, "t1": 26.899, "f0": 712, "f1": 807}, {"n": 7, "who": "N", "t0": 27.119, "t1": 30.933, "f0": 814, "f1": 928}, {"n": 8, "who": "N", "t0": 31.153, "t1": 35.377, "f0": 935, "f1": 1061}, {"n": 9, "who": "N", "t0": 35.597, "t1": 39.71, "f0": 1068, "f1": 1191}, {"n": 10, "who": "N", "t0": 39.93, "t1": 43.641, "f0": 1198, "f1": 1309}, {"n": 11, "who": "HUR", "t0": 43.861, "t1": 48.205, "f0": 1316, "f1": 1446}, {"n": 12, "who": "N", "t0": 48.425, "t1": 51.736, "f0": 1453, "f1": 1552}, {"n": 13, "who": "N", "t0": 51.956, "t1": 55.639, "f0": 1559, "f1": 1669}, {"n": 14, "who": "N", "t0": 55.859, "t1": 59.774, "f0": 1676, "f1": 1793}, {"n": 15, "who": "FOR", "t0": 60.794, "t1": 64.053, "f0": 1824, "f1": 1922}, {"n": 16, "who": "N", "t0": 64.273, "t1": 68.98, "f0": 1928, "f1": 2069}, {"n": 17, "who": "N", "t0": 69.2, "t1": 73.053, "f0": 2076, "f1": 2192}];
+const BOUNDS = [0, 142, 278, 437, 571, 709, 810, 931, 1065, 1195, 1313, 1449, 1555, 1672, 1809, 1925, 2073, 2201];
+const HITS_F = {"breakthrough": 733, "collapse": 207, "main": 1912};
+const WORDS_T = {"4": [["Steady,", 0.0, 0.508], ["lads!", 0.508, 0.871], ["Nobody", 0.871, 1.307], ["panics", 1.307, 1.742], ["\u2014", 1.742, 1.815], ["we", 1.815, 1.96], ["dig", 1.96, 2.178], ["our", 2.178, 2.395], ["way", 2.395, 2.613], ["home,", 2.613, 2.976], ["together!", 2.976, 3.629]], "6": [["My", 0.0, 0.115], ["pick", 0.115, 0.344], ["struck", 0.344, 0.688], ["hollow!", 0.688, 1.09], ["There's", 1.09, 1.492], ["clean", 1.492, 1.778], ["air", 1.778, 1.951], ["moving", 1.951, 2.295], ["behind", 2.295, 2.639], ["this", 2.639, 2.868], ["rock!", 2.868, 3.155]], "11": [["Leave", 0.0, 0.426], ["me...", 0.426, 0.852], ["save", 0.852, 1.192], ["your", 1.192, 1.533], ["air.", 1.533, 1.874], ["I", 1.874, 1.959], ["can", 1.959, 2.215], ["hear", 2.215, 2.555], ["the", 2.555, 2.811], ["mountain", 2.811, 3.492], ["breathing.", 3.492, 4.344]], "15": [["Daylight", 0.0, 0.532], ["ahead!", 0.532, 0.931], ["Move", 0.931, 1.197], ["\u2014", 1.197, 1.264], ["MOVE!", 1.264, 1.596], ["The", 1.596, 1.796], ["whole", 1.796, 2.129], ["roof", 2.129, 2.395], ["is", 2.395, 2.528], ["coming", 2.528, 2.927], ["down!", 2.927, 3.259]]};
+
+/* ================= CHARACTER ENGINE — L1 youngman identity + L15 pose engine =================
+   Identity block: warships V3.4 film build (kit charparts/rig source se).
+   Pose engine: warships V4/V5 L15 port (v4_block lineage) — acts, IK,
+   speak face, jointed buildFigureV4. Fire dress + child = firefighters topic ke additions;
+   MINER dress (helmet+lamp, hi-vis) = miners topic ka addition, engine ke neeche. */
+let CREW_TOTAL = 0;
+/* V3.4 CHARACTER IDENTITY FIX (film build only — the proof build keeps
+   the stock capsule figures). Abid rejected V3.3's generic round-head
+   sailors ("Mera L1 wala corector maine kaha na"): the character is a
+   SPECIFIC person — the kit's YOUNGMAN, extracted from the L1 kit
+   source (code/src/engine/chars/charparts.ts LOOKS.youngman +
+   SHAPES.youngman, chars/rig.tsx face rig). Identity, from source:
+   - head = the kit ball (SK RX 0.258 / RY 0.252) filled FACE '#fdf9f6'
+     — every kit head is an unlit near-white ball; the youngman's skin
+     '#f0d2b6' shows only on neck + ears. Deep ink outline #241726 as
+     an inverted-hull shell on head + torso (as V3.3).
+   - hair '#2a1f1a', style 'slick': the kit's own canvas paths
+     (hairFront2 no-hat fringe + hairSideBack + back cap) sampled to
+     polylines; the 3D shell's hairline IS those paths — off-centre
+     parting notch at u=-0.30, fringe swooping to a pointed lock at
+     the right temple, pointed lock left of the part, nape point at
+     the back — so front / 3-4 / profile / back all read HAIR.
+   - face = the kit's drawing on a canvas texture at the rig offsets:
+     'dot' eyes (ink ovals 0.019 x 0.027 at +-0.075 + white
+     catchlights), 'flat' brows (tapered wedge brushes, inner +-0.022
+     to outer +-0.134), 'line' mouth (small asymmetric brush), cheek
+     tint (radial gradients at +-0.128, -0.058). The kit front face
+     draws NO nose (verified in source) — none here either.
+   - NO CAPS ANYWHERE (they are what killed V3.3): role stays on the
+     body — navy / darker officer navy, headset + epaulettes + belt
+     from dressFigureV3. Turret crews keep the grey helmet OVER the
+     hair (distant figures only, per the brief's exception).
+   Figure footprint stays 1.75 m at the same stations; head centre
+   1.515, shoulders 1.21, torso r 0.19 centred 0.95. */
+const L1_INK = 0x241726;
+const inkMatL1 = new THREE.MeshBasicMaterial({color: L1_INK});
+const inkShellMatL1 = new THREE.MeshBasicMaterial({color: L1_INK, side: THREE.BackSide});
+const ymSkinMat = new THREE.MeshLambertMaterial({color: 0xf0d2b6}); // youngman skin — neck + ears only; the face itself is FACE white
+const lambertL1 = c => new THREE.MeshLambertMaterial({color: c});
+const CREW_MAT = {
+  jacket: lambertL1(0x2a3d66),
+  officer: lambertL1(0x16233c),
+  trousers: lambertL1(0x1a2438),
+  helmet: lambertL1(0x3a4249),
+  boot: lambertL1(0x101216),
+};
+/* --- the youngman's face, drawn once on a 2048x1024 equirect canvas
+   (sphere UV: front +z sits at u 0.25, equator at v 0.5). Head-local
+   metres (x right, y up, head centre = origin) map to px via S. --- */
+const faceTexL1 = (() => {
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1024;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#fdf9f6'; g.fillRect(0, 0, 2048, 1024);
+  const S = 1316, FX = fx => 512 + fx * S, FY = fy => 512 - fy * S, INK = '#241726';
+  const brush = (x0, y0, cx, cy, x1, y1, w0, wm, w1) => { // the kit's brush(): tapered quadratic ribbon
+    const P = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return [a * x0 + b * cx + c * x1, a * y0 + b * cy + c * y1]; };
+    const W = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return (a * w0 + b * wm + c * w1) * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, t))); };
+    const N = 18, L = [], R = [];
+    for (let i = 0; i <= N; i++) { const t = i / N, p = P(t), p2 = P(Math.min(1, t + 0.02)); let dx = p2[0] - p[0], dy = p2[1] - p[1]; const m = Math.hypot(dx, dy) || 1; const w = W(t) / 2; L.push([p[0] - dy / m * w, p[1] + dx / m * w]); R.push([p[0] + dy / m * w, p[1] - dx / m * w]); }
+    g.fillStyle = INK; g.beginPath(); g.moveTo(L[0][0], L[0][1]);
+    for (let i = 1; i <= N; i++) g.lineTo(L[i][0], L[i][1]);
+    for (let i = N; i >= 0; i--) g.lineTo(R[i][0], R[i][1]);
+    g.closePath(); g.fill();
+  };
+  for (const sx of [-1, 1]) { // cheek tint (kit cheekTex, resting warmth)
+    g.save(); g.translate(FX(sx * 0.128), FY(-0.058)); g.scale(1, 0.020 / 0.033);
+    const rg = g.createRadialGradient(0, 0, 0, 0, 0, 0.033 * S);
+    rg.addColorStop(0, 'rgba(238,128,110,0.22)'); rg.addColorStop(0.55, 'rgba(232,112,96,0.10)'); rg.addColorStop(1, 'rgba(228,104,92,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(0, 0, 0.033 * S, 0, Math.PI * 2); g.fill(); g.restore();
+  }
+  for (const sx of [-1, 1]) { // 'dot' eyes + catchlights (kit eyesTex)
+    g.fillStyle = INK; g.beginPath(); g.ellipse(FX(sx * 0.075), FY(-0.004), 0.019 * S, 0.027 * S, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(FX(sx * 0.075 - 0.006), FY(0.006), 0.0055 * S, 0, Math.PI * 2); g.fill();
+  }
+  for (const sx of [-1, 1]) brush(FX(sx * 0.022), FY(0.056), FX(sx * 0.078), FY(0.070), FX(sx * 0.134), FY(0.070), 0.029 * S, 0.026 * S, 0.011 * S); // 'flat' brows (kit browsTex)
+  brush(FX(-0.024), FY(-0.117), FX(0.004), FY(-0.120), FX(0.030), FY(-0.107), 0.004 * S, 0.0105 * S, 0.005 * S); // 'line' mouth (kit mouthTex)
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
+  return tx;
+})();
+const faceMatL1 = new THREE.MeshLambertMaterial({map: faceTexL1});
+const hairMatL1 = new THREE.MeshLambertMaterial({color: 0x2a1f1a}); // youngman hair '#2a1f1a'
+/* --- hair shell: the kit's slick-hair paths as a 3D hairline.
+   FRINGE_PTS / BACK_PTS are the kit canvas paths (units of head radii,
+   y DOWN) sampled to polylines sorted by decreasing x. For azimuth phi
+   (0 = front/+z), u = sin(phi) picks the hairline height H(u) from the
+   fringe (front) or the back cap (back), blended across the side
+   meridians where the kit's side view sweeps down to the nape; the
+   shell then runs from the pole to thetaMax = acos(-H). --- */
+function samplePath(start, segs) {
+  const pts = [start.slice()]; let cur = start;
+  for (const s of segs) { const steps = 14;
+    if (s.length === 2) { for (let i = 1; i <= steps; i++) pts.push([cur[0] + (s[0] - cur[0]) * i / steps, cur[1] + (s[1] - cur[1]) * i / steps]); cur = s; }
+    else { for (let i = 1; i <= steps; i++) { const t = i / steps, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; pts.push([a * cur[0] + b * s[0] + c * s[2], a * cur[1] + b * s[1] + c * s[3]]); } cur = [s[2], s[3]]; } }
+  return pts;
+}
+const FRINGE_PTS = samplePath([0.99, -0.04], [[0.90, -0.28, 0.80, -0.44], [0.35, -0.42, -0.14, -0.68], [-0.30, -0.84], [-0.40, -0.68, -0.52, -0.55], [-0.66, -0.70, -0.84, -0.58], [-0.92, -0.33, -1.00, -0.02]]);
+const BACK_PTS = samplePath([1.03, 0.05], [[0.60, 0.64, 0.12, 0.70], [0.00, 0.78], [-0.12, 0.70], [-0.60, 0.64, -1.00, 0.40]]);
+function hairlineAt(pts, u) {
+  if (u >= pts[0][0]) return pts[0][1];
+  for (let i = 0; i < pts.length - 1; i++) { const A = pts[i], B = pts[i + 1]; if (u <= A[0] && u >= B[0]) { const t = (A[0] - u) / ((A[0] - B[0]) || 1e-6); return A[1] + (B[1] - A[1]) * t; } }
+  return pts[pts.length - 1][1];
+}
+function hairThetaMax(phi) {
+  const u = Math.sin(phi), fr = Math.cos(phi);
+  const hf = hairlineAt(FRINGE_PTS, u), hb = hairlineAt(BACK_PTS, u);
+  let H = fr >= 0.3 ? hf : fr <= -0.3 ? hb : hb + (hf - hb) * ((fr + 0.3) / 0.6);
+  H = Math.max(-0.97, Math.min(0.85, H + 0.015));
+  return Math.acos(Math.max(-1, Math.min(1, -H)));
+}
+function hairGeo(a, b, c) { // ellipsoid shell radii = head radii x 1.05
+  const NA = 72, NR = 9, pos = [0, b, 0], idx = [], rings = [];
+  for (let j = 1; j <= NR + 1; j++) { rings.push(pos.length / 3);
+    for (let i = 0; i < NA; i++) { const phi = i / NA * Math.PI * 2, tm = hairThetaMax(phi);
+      const tuck = j === NR + 1, th = tuck ? tm + 0.03 : tm * Math.pow(j / NR, 0.92), st = Math.sin(th), k = tuck ? 0.99 : 1;
+      pos.push(a * k * st * Math.sin(phi), b * k * Math.cos(th), c * k * st * Math.cos(phi)); } }
+  for (let i = 0; i < NA; i++) { const n = (i + 1) % NA; idx.push(0, rings[0] + i, rings[0] + n); }
+  for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) { const n = (i + 1) % NA, A = rings[j] + i, B = rings[j] + n, C = rings[j + 1] + i, D = rings[j + 1] + n; idx.push(A, C, B, B, C, D); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  return geo;
+}
+const hairGeoCrew = hairGeo(0.2678, 0.252, 0.2599);
+const hairGeoPilot = hairGeo(0.2305, 0.2168, 0.2237);
+function addYoungmanHead(hg, hair) { // hair shell + its ink rim onto a head group
+  hg.add(new THREE.Mesh(hair, hairMatL1));
+  const hs = new THREE.Mesh(hair, inkShellMatL1); hs.scale.setScalar(1.022); hg.add(hs);
+}
+const legGeo = new THREE.CapsuleGeometry(0.075, 0.42, 3, 10);
+const torsoGeo = new THREE.CapsuleGeometry(0.19, 0.32, 4, 12);
+const headGeo = new THREE.SphereGeometry(0.25, 24, 18);
+const armGeo = new THREE.CapsuleGeometry(0.058, 0.44, 3, 10); armGeo.translate(0, -0.278, 0); // pivot at shoulder
+const earGeoL1 = new THREE.SphereGeometry(0.042, 10, 8);
+const HEAD_Y_L1 = 1.515;
+function buildFigure(pose = 'stand', opts = {}) {
+  const f = new THREE.Group();
+  rnd(); // V3.4: was V3.3's per-figure skin pick — the call stays so the seeded rnd sequence (and every downstream prop placement) is unchanged; the cast is now ONE person, the youngman
+  const cloth = opts.officer ? CREW_MAT.officer : CREW_MAT.jacket;
+  for (const sx of [-1, 1]) { // legs + boots
+    const leg = new THREE.Mesh(legGeo, CREW_MAT.trousers); leg.position.set(sx * 0.095, 0.36, 0); f.add(leg);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.27), CREW_MAT.boot); boot.position.set(sx * 0.095, 0.035, 0.05); f.add(boot);
+  }
+  const torso = new THREE.Mesh(torsoGeo, cloth); torso.scale.set(1, 1, 0.82); torso.position.y = 0.95; f.add(torso);
+  const torsoShell = new THREE.Mesh(torsoGeo, inkShellMatL1); torsoShell.scale.set(1.055, 1.045, 0.875); torsoShell.position.y = 0.95; f.add(torsoShell);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.14, 10), ymSkinMat); neck.position.y = 1.315; f.add(neck);
+  const hg = new THREE.Group(); hg.position.y = HEAD_Y_L1; f.add(hg);
+  const head = new THREE.Mesh(headGeo, faceMatL1); head.scale.set(1.02, 0.96, 0.99); hg.add(head);
+  const shell = new THREE.Mesh(headGeo, inkShellMatL1); shell.scale.set(1.081, 1.018, 1.049); hg.add(shell);
+  addYoungmanHead(hg, hairGeoCrew);
+  for (const sx of [-1, 1]) { // ears: youngman skin, just below the hairline (kit side ear)
+    const ear = new THREE.Mesh(earGeoL1, ymSkinMat); ear.scale.set(0.45, 1, 0.72); ear.position.set(sx * 0.248, -0.028, -0.040); hg.add(ear);
+  }
+  if (opts.helmet) { // turret-crew helmet OVER the hair (distant figures only)
+    const hm = new THREE.Mesh(new THREE.SphereGeometry(0.272, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), CREW_MAT.helmet);
+    hm.scale.set(1.02, 0.96, 0.99); hm.position.y = 0.015; hg.add(hm);
+  }
+  const arm = (side, rx, rz) => {
+    const grp = new THREE.Group(); grp.position.set(side * 0.225, 1.21, 0);
+    grp.add(new THREE.Mesh(armGeo, cloth)); grp.rotation.set(rx, 0, rz); f.add(grp);
+  };
+  if (pose === 'point') { arm(1, -2.2, 0); arm(-1, 0.06, -0.12); }            // right arm up at the jets
+  else if (pose === 'binoculars') { arm(1, -2.35, 0.45); arm(-1, -2.35, -0.45);
+    const bin = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.08, 0.09), CREW_MAT.boot); bin.position.set(0, HEAD_Y_L1 + 0.03, 0.225); f.add(bin); }
+  else if (pose === 'rail') { arm(1, -0.75, 0.10); arm(-1, -0.75, -0.10); }   // both hands toward the rail
+  else { arm(1, 0.06, 0.12); arm(-1, 0.06, -0.12); }                          // stand at station
+  f.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  CREW_TOTAL++;
+  return f;
+}
+
+
+const V4_SC = 1.304;                  // kit -> film metre scale (spec §2)
+const v4hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const v4pos = x => Math.max(0, x);
+const v4sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+const v4backOut = x => { const c = 1.9; x = Math.max(0, Math.min(1, x)); const u = x - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
+const V4_TAU = Math.PI * 2;
+/* film figure segment lengths (m) — the V3.4 body's approved proportions */
+const V4_T = 0.30, V4_S = 0.27, V4_FH = 0.075, V4_LEG = V4_T + V4_S + V4_FH; // leg drop 0.645
+const V4_UA = 0.28, V4_FA = 0.26;                                            // arm reach 0.54 (spec §10: UA 0.28 / FA 0.26 at 1.75 m)
+const V4_SX = 0.225, V4_SY = 0.565;                                          // shoulder offset rel torso origin (hip height)
+
+/* ================= FIREFIGHTER DRESS (is topic ke additions) =================
+   Turnout coat: gehra brown-black canvas + do horizontal reflective
+   silver-lime bands (capsule UV par horizontal = shareer ke gird band).
+   Helmet: cap + brim, rang figure ke hisaab se (F1 safed, F2/F3 peela).
+   SCBA: peeth par box + cylinder. Dastane: gehray rang ke haath. */
+const turnoutTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#35302a'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${20+Math.random()*40|0},${18+Math.random()*34|0},${14+Math.random()*26|0},0.25)`; g.fillRect(Math.random()*w, Math.random()*h, 2, 2); }
+  for (const y0 of [0.30, 0.62]) {
+    g.fillStyle = '#c8cdd2'; g.fillRect(0, y0*h, w, 0.055*h);
+    g.fillStyle = '#d8e14a'; g.fillRect(0, (y0+0.055)*h, w, 0.028*h);
+    g.fillStyle = '#c8cdd2'; g.fillRect(0, (y0+0.083)*h, w, 0.02*h);
+  }
+});
+const turnoutMat = new THREE.MeshStandardMaterial({map: turnoutTex, roughness: 0.85, metalness: 0.05});
+const turnoutDarkMat = new THREE.MeshStandardMaterial({color: 0x23211e, roughness: 0.92});
+const gloveMat = new THREE.MeshStandardMaterial({color: 0x2b2622, roughness: 0.95});
+const scbaMat = new THREE.MeshStandardMaterial({color: 0x3c4147, roughness: 0.5, metalness: 0.55});
+const scbaTankMat = new THREE.MeshStandardMaterial({color: 0x9aa2ab, roughness: 0.3, metalness: 0.8});
+function fireHelmet(fig, colHex) {
+  const mat = new THREE.MeshStandardMaterial({color: colHex, roughness: 0.35, metalness: 0.1});
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.272, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), mat);
+  cap.scale.set(1.02, 0.96, 0.99); cap.position.y = 0.055; fig.head.add(cap);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.335, 0.026, 24), mat);
+  brim.position.y = 0.088; fig.head.add(brim);
+  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.02),
+    new THREE.MeshStandardMaterial({color: 0xd8b13a, roughness: 0.4, metalness: 0.4}));
+  shield.position.set(0, 0.10, 0.262); fig.head.add(shield);
+  fig.head.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
+
+
+/* ================= MINER DRESS (miners topic ka addition) =================
+   Helmet: cap + brim + saamne LAMP (box + emissive lens). Lamp ka asal
+   SpotLight film layer lagata hai (har miner par ek, head se parent).
+   Vest: gehra neela-kala kapda + chaudi silver-lime reflective bands. */
+const minerVestTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#2e3440'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${16+Math.random()*36|0},${20+Math.random()*38|0},${26+Math.random()*40|0},0.25)`; g.fillRect(Math.random()*w, Math.random()*h, 2, 2); }
+  for (const y0 of [0.30, 0.62]) {
+    g.fillStyle = '#c8cdd2'; g.fillRect(0, y0*h, w, 0.055*h);
+    g.fillStyle = '#e8e13c'; g.fillRect(0, (y0+0.055)*h, w, 0.028*h);
+    g.fillStyle = '#c8cdd2'; g.fillRect(0, (y0+0.083)*h, w, 0.02*h);
+  }
+  g.fillStyle = 'rgba(216,225,60,0.5)'; g.fillRect(w*0.44, 0, w*0.12, h);   // front zip strip hint
+});
+const minerVestMat = new THREE.MeshStandardMaterial({map: minerVestTex, roughness: 0.85, metalness: 0.05});
+const minerDarkMat = new THREE.MeshStandardMaterial({color: 0x1f2226, roughness: 0.92});
+const minerLampLensMat = new THREE.MeshStandardMaterial({color: 0xfff2c0, emissive: 0xffdf8a, emissiveIntensity: 2.6, roughness: 0.3});
+function minerHelmet(fig, colHex) {
+  const mat = new THREE.MeshStandardMaterial({color: colHex, roughness: 0.35, metalness: 0.1});
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.272, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), mat);
+  cap.scale.set(1.02, 0.96, 0.99); cap.position.y = 0.055; fig.head.add(cap);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.335, 0.026, 24), mat);
+  brim.position.y = 0.088; fig.head.add(brim);
+  const lampBox = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.075, 0.05),
+    new THREE.MeshStandardMaterial({color: 0x22242a, roughness: 0.4, metalness: 0.5}));
+  lampBox.position.set(0, 0.15, 0.26); fig.head.add(lampBox);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.012, 12), minerLampLensMat);
+  lens.rotation.x = Math.PI / 2; lens.position.set(0, 0.15, 0.29); fig.head.add(lens);
+  fig.lampLens = lens;
+  fig.head.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
+
+/* ---------------- pose record + blending (spec §2/§8) ---------------- */
+function v4PoseBase() {
+  return { x: 0, y: 0, lean: 0, tilt: 0, tsy: 1, sh: 0, hd: 0, hy: 0,
+           turn: 0, look: 0, lookY: 0, brow: 0,
+           aL: [0.09, 0.08, 0], aR: [0.09, 0.08, 0],       // [shoulder, elbow, wrist] kit angles
+           lL: [0, -0.05, 0, 0], lR: [0, -0.05, 0, 0],     // [hip, knee, ankle, lift] kit angles
+           hL: 'fist', hR: 'fist', cheek: 0.12, jaw: 0, vis: 'M', open: 0,
+           qL: null, qR: null };                            // optional torso-space arm quats {sh, el}
+}
+function v4Blend(a, b, w) {
+  const P = v4PoseBase();
+  const L = (u, v) => u + (v - u) * w;
+  for (const k of ['x', 'y', 'lean', 'tilt', 'tsy', 'sh', 'hd', 'hy', 'turn', 'look', 'lookY', 'brow', 'cheek', 'jaw', 'open']) P[k] = L(a[k], b[k]);
+  for (const k of ['aL', 'aR', 'lL', 'lR']) for (let i = 0; i < a[k].length; i++) P[k][i] = L(a[k][i], b[k][i]);
+  P.vis = w < 0.5 ? a.vis : b.vis; P.hL = w < 0.5 ? a.hL : b.hL; P.hR = w < 0.5 ? a.hR : b.hR;
+  const sq = (qa, qb) => (!qa && !qb) ? null : (!qa || !qb || w < 0.5) ? (w < 0.5 ? (qa || qb) : (qb || qa)) : { sh: qa.sh.clone().slerp(qb.sh, w), el: qa.el.clone().slerp(qb.el, w) };
+  P.qL = sq(a.qL, b.qL); P.qR = sq(a.qR, b.qR);
+  return P;
+}
+/* blink (spec §4): hashed period 78-142 f, 3 f long, ~35% double-blink at f6-8 */
+function v4Blink(fig, f) {
+  const per = 78 + Math.floor(v4hash(fig.seed * 13.7) * 64);
+  const cyc = Math.floor(f / per), ph = f - cyc * per;
+  if (ph <= 2) return ph === 1 ? 1 : 0.6;
+  if (v4hash(fig.seed * 17.3 + cyc * 3.1) < 0.35 && ph >= 6 && ph <= 8) return ph === 7 ? 1 : 0.6;
+  if (fig.blinkF && fig.blinkF.includes(f)) return 1;
+  return 0;
+}
+
+/* ---------------- actions (spec §3/§4/§5/§8 — numbers verbatim) ---------------- */
+function v4ActIdle(P, f, fig, prm) {
+  const t = f / 30, s = fig.seed;
+  const bs = (prm && prm.breathScale != null) ? prm.breathScale : 1; // V5: breathScale prm (§3.3: 0.35 held breath L10, 1.4 post-blast settle)
+  const br = Math.sin(V4_TAU * t / 3.3 + s);
+  P.tsy = 1 + 0.014 * bs * br; P.sh = 0.005 * bs * br; P.hy = 0.004 * bs * br;
+  const ws = Math.sin(V4_TAU * t / 6.4 + s * 1.3);
+  P.x = 0.01 * ws * (bs < 1 ? bs : 1); P.tilt = -0.02 * ws * (bs < 1 ? bs : 1); // held breath halves the weight shift too (§2 L10)
+  P.hd = 0.03 * Math.sin(V4_TAU * t / 4.7 + s * 1.7) + 0.02 * ws;
+  const la = Math.sin(V4_TAU * t / 3.3 + s - 0.7);
+  P.aL = [0.09 + 0.02 * la, 0.08 + 0.02 * la, 0]; P.aR = [0.09 + 0.02 * la, 0.08 + 0.02 * la, 0];
+  const blk = Math.floor(f / 70), u = v4sm((f - blk * 70) / 10);
+  const tgt = b => v4hash(fig.seed * 7.7 + b * 3.3) > 0.5 ? (v4hash(fig.seed * 9.1 + b * 5.7) - 0.5) * 0.8 : 0;
+  P.look = tgt(blk - 1) + (tgt(blk) - tgt(blk - 1)) * u;
+  P.cheek = 0.12; P.vis = 'M'; P.open = 0;
+  return P;
+}
+function v4LegSide(ph, amp) { // spec §3 side view: [thigh, knee, ankle]
+  const sw = v4pos(Math.cos(ph));
+  return [0.44 * amp * Math.sin(ph), -(0.05 + 0.9 * sw * sw), -0.45 * v4pos(-Math.sin(ph)) * v4pos(Math.cos(ph) + 0.2)];
+}
+function v4ActWalk(P, f, fig, prm) {
+  const pace = (prm && prm.pace) || 1.45, amp = (prm && prm.amp) || 1;
+  const t = f / 30, ph = V4_TAU * pace * t + fig.seed * 2;
+  const l1 = v4LegSide(ph, amp), l2 = v4LegSide(ph + Math.PI, amp);
+  P.lL = [l1[0], l1[1], l1[2], 0]; P.lR = [l2[0], l2[1], l2[2], 0];
+  const ad = (prm && prm.armDamp != null) ? prm.armDamp : 1; // V5: armDamp — final-segment swing damping (risk R3: a man reaching for the rail stops swinging that arm)
+  P.aL = [-0.55 * amp * ad * Math.sin(ph - 0.3), 0.18 + 0.45 * v4pos(-Math.sin(ph - 0.7)), 0]; // counter-swing (kit: arms oppose same-side leg)
+  P.aR = [-0.55 * amp * ad * Math.sin(ph + Math.PI - 0.3), 0.18 + 0.45 * v4pos(Math.sin(ph - 0.7)), 0];
+  P.lean = 0.06 * amp + ((prm && prm.leanAdd) || 0); // V5: leanAdd prm (run +0.09, brisk +0.03)
+  P.y = 0.014 * amp * v4pos(Math.cos(2 * ph));                       // hip bob, DOUBLE frequency
+  P.hy = -0.006 * Math.cos(2 * ph - 0.8);
+  P.tsy = 1 + 0.018 * Math.cos(2 * ph + 0.4);
+  P.hd = -0.035 * Math.sin(2 * ph - 0.9) + 0.012 * Math.sin(2 * ph - 1.5); // head roll + hat-lag channel (no hat: hair/head lag)
+  P.x = 0.018 * Math.sin(ph); P.tilt = -0.035 * Math.sin(ph);
+  P.cheek = 0.12 + 0.09 * v4pos(Math.sin(V4_TAU * pace * t * 2 + fig.seed));
+  P.vis = 'M'; P.open = 0;
+  return P;
+}
+/* --- visemes from the REAL word table (spec §5) --- */
+const V4_VIS_OPEN = { M: 0, E: 0.45, A: 0.85, O: 0.65 };
+function v4VisAt(words, lt, fi) { // -> [vis, openness] at line-local time lt
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (lt >= w[1] && lt < w[2]) {
+      const u = (lt - w[1]) / Math.max(0.01, w[2] - w[1]);
+      if (u > 0.88) return ['M', 0];
+      const h1 = v4hash(fi * 3.9 + i * 7.7), h2 = v4hash(fi * 5.3 + i * 9.1);
+      const vis = u < 1 / 3 ? (h1 > 0.5 ? 'A' : 'E') : u < 2 / 3 ? (h2 > 0.5 ? 'O' : 'A') : (h1 > 0.5 ? 'E' : 'A');
+      return [vis, V4_VIS_OPEN[vis]];
+    }
+  }
+  return ['M', 0];
+}
+function v4SpeechOpen(words, lt, fi) { // triangular +-2 frame average (weights 3-|d|)
+  let s = 0;
+  for (let d = -2; d <= 2; d++) s += (3 - Math.abs(d)) * v4VisAt(words, lt + d / 30, fi)[1];
+  return s / 9;
+}
+const V4_GESTURES = [[0.35, 1.3], [0.65, 1.75], [0.25, 0.8], [0.5, 1.05], [0.8, 2.0], [0.4, 1.55]]; // spec §5 table G
+function v4ActTalk(P, f, fig, prm) {
+  const q = f - prm.at;                                   // frames since the line started
+  const lt = f / 30 - prm.t0;                             // line-local seconds
+  const emo = prm.emo || 0.9, s = fig.seed;
+  const gBlock = prm.gBlock || 16;                        // V5: gesture block length prm (§4.2: 16 calm / 8 FIRE)
+  const blk = Math.floor(q / gBlock), bt = (q - blk * gBlock) / gBlock;
+  const gTab = prm.gSet ? prm.gSet.map(i => V4_GESTURES[i]) : V4_GESTURES; // V5: gSet = index list into the stock table (table itself never edited)
+  const gAt = b => gTab[Math.floor(v4hash(s * 3.1 + b * 7.7) * gTab.length) % gTab.length];
+  const gp = gAt(blk - 1), gc = gAt(blk), e = v4backOut(bt * 2.4);
+  if (!prm.noGest) {                                      // V5: noGest — pilot's arms stay on stick+throttle (§2 L8/L14)
+    P.aR = [gp[0] + (gc[0] - gp[0]) * e, gp[1] + (gc[1] - gp[1]) * e, 0]; P.hR = 'open';
+    if (Math.sin(q * 0.11) > 0.3) { P.qL = v4HipHand(-1); P.hL = 'fist'; }  // left hand on hip (IK pose, spec §5/§6)
+    else { P.aL = [0.2 + 0.15 * v4pos(Math.sin(q * 0.17)), 0.6 + 0.6 * v4pos(Math.sin(q * 0.17)), 0]; P.hL = 'open'; }
+  }
+  P.tilt = 0.02 * Math.sin(q * 0.09);
+  const [vis, ] = v4VisAt(prm.words, lt, s);
+  const open = v4SpeechOpen(prm.words, lt, s);
+  P.vis = vis; P.open = open;
+  P.cheek = Math.min(1.8, (0.12 + 0.22 + 0.55 * open) * (1 + 0.85 * emo));
+  P.jaw = 0.011 * open * (1 + 0.9 * emo);
+  P.hd = 0.028 * Math.sin(f * 0.37 + s) * (0.4 + open);
+  P.hy = 0.006 * open;
+  P.brow = 0.012 * Math.pow(v4pos(Math.sin(f * 0.21 + s)), 3) * (1 + 1.2 * emo);
+  P.tsy = 1 + 0.014 * Math.sin(V4_TAU * (f / 30) / 3.3 + s);
+  return P;
+}
+/* --- the rest of the spec §8 subset (film build; compact, numbers from the table) --- */
+function v4ActPoint(P, f, fig, prm) {
+  const lf = f - prm.at, e = v4backOut(lf / 9);
+  P.aR = [1.52 * e, 0.12, 0]; P.hR = 'point';
+  if (!(prm && prm.keepGripL)) P.qL = v4HipHand(-1);   // V5: keepGripL — left hand STAYS on the rail (film block's grip overlay owns it); stock hip-hand suppressed
+  if (prm && prm.legs) { P.lL = prm.legs[0].slice(); P.lR = prm.legs[1].slice(); } // V5: leg-target prm (L11 brace stance, both triples sum to 0)
+  if (prm && prm.lean != null) P.lean = prm.lean;
+  if (prm && prm.tsy != null) P.tsy = prm.tsy;
+  P.turn = 0.25; P.look = 0.8; P.brow = 0.008;
+  P.aR[0] += 0.07 * Math.pow(v4pos(Math.sin(f * 0.26 + fig.seed)), 6) * e; // jab
+  P.cheek = 0.30; return P;
+}
+function v4ActPresent(P, f, fig) {
+  const w = 0.08 * Math.sin(f * 0.18);
+  P.aL = [1.05 - w, 0.5, 0.2]; P.aR = [1.05 + w, 0.5, 0.2]; P.hL = P.hR = 'open';
+  P.tsy = 1.02; P.cheek = 0.45; return P;
+}
+function v4ActProud(P, f, fig) {
+  P.qL = v4HipHand(-1); P.qR = v4HipHand(1);
+  P.tsy = 1.03 + 0.01 * Math.sin(V4_TAU * (f / 30) / 1.3 + fig.seed); P.hd = 0.06; P.cheek = 0.40; return P;
+}
+function v4ActCross(P, f, fig, prm) {
+  const e = v4sm((f - prm.at) / 8);
+  P.qL = v4TorsoIK(-1, 0.12, 0.30, 0.15, [-0.4, -1, 0.15]); P.qR = v4TorsoIK(1, -0.10, 0.25, 0.17, [0.4, -1, 0.15]);
+  if (e < 1) { const I = v4ActIdle(v4PoseBase(), f, fig); const B = v4Blend(I, P, e); P.aL = B.aL; P.aR = B.aR; P.qL = B.qL; P.qR = B.qR; }
+  const tap = 0.07 * Math.pow(v4pos(Math.sin(f * 0.55)), 2); // impatient foot tap
+  P.lR = [0, -0.05, 0, tap]; P.cheek = 0.35; return P;
+}
+function v4ActShrug(P, f, fig, prm) {
+  const lf = (f - prm.at) % 40, k = Math.sin(Math.PI * Math.min(1, lf / 20));
+  P.sh = 0.045 * k; P.hy = -0.03 * k;
+  P.aL = [0.35 + 0.3 * k, 0.4 + 1.0 * k, 0]; P.aR = [0.35 + 0.3 * k, 0.4 + 1.0 * k, 0]; P.hL = P.hR = 'open';
+  P.brow = 0.02 * k; P.cheek = 0.20; return P;
+}
+function v4ActCheer(P, f, fig) {
+  const w = 0.12 * Math.sin(f * 0.4 + fig.seed);
+  P.aL = [2.5 - w, 0.3, 0]; P.aR = [2.5 + w, 0.3, 0]; P.hL = P.hR = 'open';
+  P.y = 0.02 * Math.abs(Math.sin(f * 0.4)); P.cheek = 0.65; return P;
+}
+function v4ActThink(P, f, fig) {
+  P.qR = v4TorsoIK(1, 0.05, 0.665, 0.10, [0.3, -0.4, -1]); // hand to chin (torso-space target, chin at rel y 0.665)
+  P.qL = v4TorsoIK(-1, -0.12, 0.28, 0.14, [-0.4, -1, 0.1]); // other arm folded
+  P.look = 0.7; P.lookY = 0.5; P.cheek = 0.20; return P;
+}
+/* ================= V5 NEW ACTS (ANIMATION_NOTES §2/§7.2 — pure functions of frame) ================= */
+/* Binoculars watch (L4): both arms torso-IK to the prop at the eyes; braced
+   stance (both triples sum to 0 -> feet flat); head turn/look come from prm
+   (the film block overrides them per frame with the jet-gaze curve). */
+function v4ActBinoc(P, f, fig, prm) {
+  P.qL = v4TorsoIK(-1, -0.085, 1.03, 0.19, [-0.4, -1, 0.15]);
+  P.qR = v4TorsoIK(1, 0.085, 1.03, 0.19, [0.4, -1, 0.15]);   // EYE height (smoke round 1: y 0.60 sat at the chin and the prop read as a phone)
+  P.hL = 'fist'; P.hR = 'fist';                            // holding the prop — the object shapes the hand
+  P.lL = [0.14, -0.22, 0.08, 0]; P.lR = [-0.16, -0.20, 0.36, 0];
+  P.lean = 0.05; P.cheek = 0.12;
+  if (prm && prm.turn != null) P.turn = prm.turn;
+  if (prm && prm.look != null) P.look = prm.look;
+  return P;
+}
+/* Flinch (L7 depth 0.76 / L15 depth 1.0 / L12 turret braces depth 0.6):
+   crouch targets are the L15 blast triple scaled by depth — at depth 0.76
+   they land on the L7 numbers ([0.42,-0.72,0.30], lean 0.29). Feet flat:
+   hip+knee+ankle = 0 at every depth. Grip-tighten is NOT animated here —
+   the film block holds grip k = 1 so the IK pins the hands while the
+   pelvis drop loads the arms (§2 L7). */
+function v4ActFlinch(P, f, fig, prm) {
+  const d = (prm && prm.depth != null) ? prm.depth : 1;
+  P.lL = [0.55 * d, -0.95 * d, 0.40 * d, 0]; P.lR = [0.55 * d, -0.95 * d, 0.40 * d, 0];
+  P.lean = 0.38 * d; P.tilt = 0.05 * d;
+  P.hy = -0.025 * d; P.hd = 0.15 * d; P.lookY = 0.7 * d;   // head duck, face tucks down
+  P.sh = 0.015 * d;                                        // shoulders lift into the hunch
+  P.cheek = 0.32; P.brow = 0.02;                           // shock/surprise register
+  return P;
+}
+/* Stick work (pilot, L8/L13/L14): seated base (feet flat ON THE PEDALS —
+   pelvis solve bypassed by staging, §3.4); right hand IK to the stick top
+   on a MOVING torso-space target; left hand on the throttle; head hunts
+   in 20 f look blocks. The computed stick target is exported on
+   P.stickTx/P.stickTz so the film block tilts the stick PROP from the
+   same numbers (risk R8: one source, hand and stick move as one). */
+function v5StickTarget(f, fig, prm) {
+  const seed = fig.seed;
+  const fm = (prm && prm.freqMul) || 1;                   // L13: correction rate x2, amplitude +-0.06 (§2 L13)
+  const ax = fm > 1 ? 0.06 : 0.045, az = fm > 1 ? 0.06 : 0.05;
+  let tx = 0.10 + ax * Math.sin(f * 0.31 * fm + seed);
+  let tz = 0.26 + az * Math.sin(f * 0.23 * fm + seed * 1.7);
+  const amp = (prm && prm.oscAmp) || 1;
+  tx = 0.10 + (tx - 0.10) * amp; tz = 0.26 + (tz - 0.26) * amp;
+  if (prm && prm.jinks) for (const jf of prm.jinks) {      // hard corrections: target snaps over 3 f (v4sm-shaped)
+    const u = (f - jf) / 3;
+    if (u > 0 && u < 1.6) tx += 0.07 * Math.sin(Math.PI * Math.min(1, u)) * (jf % 2 ? -1 : 1);
+  }
+  return [tx, tz];
+}
+function v4ActStick(P, f, fig, prm) {
+  prm = prm || {};
+  P.lL = [1.25, -1.20, -0.05, 0]; P.lR = [1.25, -1.20, -0.05, 0]; // seated, soles flat on the pedal faces (sum = 0)
+  P.lean = 0.14;                                          // hunched into the stick
+  P.tsy = 1 + 0.014 * Math.sin(V4_TAU * (f / 30) / 2.2 + fig.seed); // adrenaline breath: idle 3.3 s period at 1.5x rate
+  const [tx, tz] = v5StickTarget(f, fig, prm);
+  P.stickTx = tx; P.stickTz = tz;
+  P.qR = v4TorsoIK(1, tx, 0.18, tz, [0.35, -0.15, -1]); P.hR = 'fist';
+  let ltz = 0.18;
+  if (prm.surgeAt != null) { const u = v4sm((f - prm.surgeAt) / 5); ltz = 0.18 + 0.04 * u; } // throttle surge (push-forward at the anchor word)
+  P.qL = v4TorsoIK(-1, -0.24, 0.22, ltz, [-0.35, -0.15, -1]); P.hL = 'fist';
+  if (prm.headSnapAt != null && f >= prm.headSnapAt) { P.turn = 0; P.look = 0; P.lookY = -0.2; } // flagship acquired: dead ahead, eyes up to the sight
+  else {                                                  // hunt blocks: new look target every 20 f, reached over 6 f (precomputed smooth curve, still pure)
+    const blk = Math.floor(f / 20), u = v4sm((f - blk * 20) / 6);
+    const tg = b => [(v4hash(fig.seed * 11.3 + b * 3.7) - 0.5) * 1.1, (v4hash(fig.seed * 13.9 + b * 5.3) - 0.5) * 1.6];
+    const a = tg(blk - 1), b = tg(blk);
+    P.turn = a[0] + (b[0] - a[0]) * u; P.look = a[1] + (b[1] - a[1]) * u;
+  }
+  P.cheek = 0.30;
+  return P;
+}
+/* Release yank (pilot L14, overlay for the LEFT side): anticipation reach
+   (3 f, hand opens) -> pull down-forward over 4 f with backOut -> hold.
+   v5ReleasePhase is the single timeline source: the act (pose space) and
+   the film block (jet-local arm + handle prop) both read it (risk R8). */
+function v5ReleasePhase(f, atF) {
+  if (f < atF - 3) return { phase: 'throttle', k: 0 };
+  if (f < atF) return { phase: 'reach', k: (f - (atF - 3)) / 3 };
+  if (f < atF + 4) return { phase: 'pull', k: v4backOut((f - atF) / 4) };
+  return { phase: 'hold', k: 1 };
+}
+function v4ActRelease(P, f, fig, prm) {
+  const rp = v5ReleasePhase(f, prm.at);
+  if (rp.phase === 'throttle') { P.qL = v4TorsoIK(-1, -0.24, 0.22, 0.18, [-0.35, -0.15, -1]); P.hL = 'fist'; }
+  else if (rp.phase === 'reach') { const u = rp.k; P.aL = [0.30 + 0.35 * u, 0.30 + 0.35 * u, 0]; P.qL = null; P.hL = 'open'; } // hand lifts off the throttle, fingers open
+  else { const u = Math.min(1, rp.k); P.aL = [0.65 + 0.30 * u, 0.65 - 0.30 * u, 0]; P.qL = null; P.hL = 'fist'; }               // the yank: down-forward, fist closes on the handle
+  if (rp.phase === 'pull' || rp.phase === 'hold') P.lookY = 0.6;   // eyes down at the sight for the pull
+  P.relK = Math.max(0, Math.min(1, rp.k));
+  return P;
+}
+/* Crank (turret crews, L9/L12): both hands IK'd to a handwheel rim, wheel
+   angle one rev / 12 f; hands ride opposite rim points. Crew instances are
+   seed-offset by the caller (choreograph stagger — never in sync). */
+function v4ActCrank(P, f, fig, prm) {
+  const a = V4_TAU * (f / 12) + fig.seed * 2;
+  const cx = 0, cy = 0.30, cz = 0.26, r = 0.16;
+  P.qL = v4TorsoIK(-1, cx + r * Math.sin(a), cy + r * Math.cos(a), cz, [-0.4, -1, 0.15]);
+  P.qR = v4TorsoIK(1, cx + r * Math.sin(a + Math.PI), cy + r * Math.cos(a + Math.PI), cz, [0.4, -1, 0.15]);
+  P.hL = 'fist'; P.hR = 'fist';
+  P.lL = [0.14, -0.22, 0.08, 0]; P.lR = [-0.16, -0.20, 0.36, 0];   // braced stance, feet flat
+  P.lean = 0.10; P.cheek = 0.18;
+  return P;
+}
+const V4_ACTS = { idle: v4ActIdle, walk: v4ActWalk, talk: v4ActTalk, point: v4ActPoint,
+                  present: v4ActPresent, proud: v4ActProud, cross: v4ActCross,
+                  shrug: v4ActShrug, cheer: v4ActCheer, think: v4ActThink,
+                  binoc: v4ActBinoc, flinch: v4ActFlinch, stick: v4ActStick,
+                  release: v4ActRelease, crank: v4ActCrank };
+/* sequence: [startFrame, act, params] triples; cross-fade = the entry's own
+   prm fade (V5 §4.1 vocabulary: 3 reflex / 4 crack / 6 default / 8 calm /
+   10 weight returning), default 6 f smoothstep (spec §8) */
+function v4PoseAt(fig, f) {
+  const seq = fig.seq; let i = 0;
+  for (let k = 0; k < seq.length; k++) if (f >= seq[k][0]) i = k;
+  const cur = V4_ACTS[seq[i][1]](v4PoseBase(), f, fig, Object.assign({}, seq[i][2], { at: seq[i][0] }));
+  let P = cur;
+  const fade = (seq[i][2] && seq[i][2].fade) || 6;
+  if (i > 0 && f - seq[i][0] < fade) {
+    const prev = V4_ACTS[seq[i - 1][1]](v4PoseBase(), f, fig, Object.assign({}, seq[i - 1][2], { at: seq[i - 1][0] }));
+    P = v4Blend(prev, cur, v4sm((f - seq[i][0]) / fade));
+  }
+  P.brow += 0.0035 * Math.sin(f * 0.13 + fig.seed * 2.7);   // brow micro-motion, always (spec §5)
+  P.blink = v4Blink(fig, f);
+  return P;
+}
+/* V5 root-speed law (§1.2): the ONLY root-travel factor, every segment.
+   rootSpeed(pace, amp) = pace * 0.674 * V4_SC * (sin(0.44*amp)/sin(0.44)) */
+function v5RootSpeed(pace, amp) { return pace * 0.674 * V4_SC * (Math.sin(0.44 * amp) / Math.sin(0.44)); }
+
+/* ---------------- 2-bone IK (spec §6) ----------------
+   v4BoneQuat: frame for a bone whose geometry extends -Y, bending in the
+   plane with normal n. v4SolveTri: law-of-cosines elbow solve. */
+function v4BoneQuat(dir, n) {
+  const y = dir.clone().multiplyScalar(-1);
+  let x = new THREE.Vector3().crossVectors(y, n);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0); else x.normalize();
+  const z = new THREE.Vector3().crossVectors(x, y).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
+function v4SolveTri(S, T, L1, L2, pole) {
+  const d0 = T.clone().sub(S);
+  const d = Math.max(0.05, Math.min(L1 + L2 - 0.002, d0.length()));
+  const dir = d0.normalize();
+  const Tc = S.clone().addScaledVector(dir, d);
+  const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  let perp = pole.clone().addScaledVector(dir, -pole.dot(dir));
+  if (perp.lengthSq() < 1e-6) perp = new THREE.Vector3(0, 0, 1).cross(dir);
+  perp.normalize();
+  const E = S.clone().addScaledVector(dir, a).addScaledVector(perp, h);
+  const d1 = E.clone().sub(S).normalize(), d2 = Tc.clone().sub(E).normalize();
+  let n = new THREE.Vector3().crossVectors(d1, d2);
+  if (n.lengthSq() < 1e-6) n.set(1, 0, 0); else n.normalize();
+  return { E, qSh: v4BoneQuat(d1, n), qEl: v4BoneQuat(d2, n) };
+}
+/* authored-pose IK in torso space (hand-on-hip, folded arms, chin) */
+function v4TorsoIK(side, tx, ty, tz, poleArr) {
+  const S = new THREE.Vector3(side * V4_SX, V4_SY, 0);
+  const sol = v4SolveTri(S, new THREE.Vector3(tx, ty, tz), V4_UA, V4_FA, new THREE.Vector3(poleArr[0], poleArr[1], poleArr[2]));
+  return { sh: sol.qSh, el: sol.qSh.clone().invert().multiply(sol.qEl) };
+}
+function v4HipHand(side) { return v4TorsoIK(side, side * 0.24, 0.06, -0.02, [side * 0.35, -0.15, -1]); }
+/* world-space grip IK: slerp shoulder+elbow toward the solved pose by k */
+function v4SolveArmWorld(fig, side, targetW, poleW, k) {
+  const arm = side < 0 ? fig.armL : fig.armR;
+  const S = arm.sh.getWorldPosition(new THREE.Vector3());
+  const sol = v4SolveTri(S, targetW, V4_UA * 1.1, V4_FA * 1.1, poleW); // hero.g scale 1.10 -> world segment lengths
+  const pq = arm.sh.parent.getWorldQuaternion(new THREE.Quaternion());
+  const qShLocal = pq.clone().invert().multiply(sol.qSh);
+  arm.sh.quaternion.slerp(qShLocal, k);
+  const qShWorld = pq.clone().multiply(qShLocal);
+  arm.el.quaternion.slerp(qShWorld.invert().multiply(sol.qEl), k);
+}
+
+/* ---------------- speaking face (spec §10.5: the kit's texture-swap trick) ----------------
+   The captain gets his OWN copy of the youngman face canvas; per frame the
+   mouth (viseme), cheeks (swell), brows (emphasis) and eyes (blink + pupil
+   slide) are redrawn from the pose channels — the same regions the kit
+   draws, at the same canvas offsets as the V3.4 face. Redraws are
+   quantized so the texture only re-uploads when a value actually changes. */
+function v4MakeSpeakFace() {
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1024;
+  const g = cv.getContext('2d');
+  g.drawImage(faceTexL1.image, 0, 0);
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
+  const mat = new THREE.MeshLambertMaterial({ map: tx });
+  const S = 1316, FX = fx => 512 + fx * S, FY = fy => 512 - fy * S, INK = '#241726', FACE = '#fdf9f6';
+  const brush = (x0, y0, cx, cy, x1, y1, w0, wm, w1) => { // the kit's tapered-ribbon brush (same as the V3.4 face draw)
+    const P = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return [a * x0 + b * cx + c * x1, a * y0 + b * cy + c * y1]; };
+    const W = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return (a * w0 + b * wm + c * w1) * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, t))); };
+    const N = 18, L = [], R = [];
+    for (let i = 0; i <= N; i++) { const t = i / N, p = P(t), p2 = P(Math.min(1, t + 0.02)); let dx = p2[0] - p[0], dy = p2[1] - p[1]; const m = Math.hypot(dx, dy) || 1; const w = W(t) / 2; L.push([p[0] - dy / m * w, p[1] + dx / m * w]); R.push([p[0] + dy / m * w, p[1] - dx / m * w]); }
+    g.fillStyle = INK; g.beginPath(); g.moveTo(L[0][0], L[0][1]);
+    for (let i = 1; i <= N; i++) g.lineTo(L[i][0], L[i][1]);
+    for (let i = N; i >= 0; i--) g.lineTo(R[i][0], R[i][1]);
+    g.closePath(); g.fill();
+  };
+  let lastKey = '';
+  function update(st) { // st: {vis, open, cheek, brow, look, blink, jaw}
+    const key = [st.vis, Math.round(st.open * 5), Math.round(Math.min(1.8, st.cheek) * 6), Math.round(st.brow * 300), Math.round(st.look * 5), st.blink > 0.5 ? 1 : 0, Math.round(st.jaw * 400)].join('|');
+    if (key === lastKey) return; lastKey = key;
+    for (const sx of [-1, 1]) { // cheeks: clear + redraw the tint at the pose's swell
+      const cx = FX(sx * 0.128), cy = FY(-0.058), r = 0.037 * S;
+      g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.clip();
+      g.fillStyle = FACE; g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+      g.translate(cx, cy); g.scale(1, 0.020 / 0.033);
+      const a0 = 0.06 + 0.26 * Math.min(1, st.cheek);
+      const rg = g.createRadialGradient(0, 0, 0, 0, 0, 0.033 * S);
+      rg.addColorStop(0, 'rgba(238,128,110,' + a0.toFixed(3) + ')'); rg.addColorStop(0.55, 'rgba(232,112,96,' + (a0 * 0.45).toFixed(3) + ')'); rg.addColorStop(1, 'rgba(228,104,92,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(0, 0, 0.033 * S, 0, 7); g.fill(); g.restore();
+    }
+    for (const sx of [-1, 1]) { // eyes: pupil slide (look) + blink
+      const cx = FX(sx * 0.075 + st.look * 0.024), cy = FY(-0.004);
+      g.fillStyle = FACE; g.fillRect(cx - 32, cy - 46, 64, 92);
+      if (st.blink > 0.5) {
+        g.strokeStyle = INK; g.lineWidth = 5; g.beginPath(); g.moveTo(cx - 22, cy + 2); g.quadraticCurveTo(cx, cy + 9, cx + 22, cy + 2); g.stroke();
+      } else {
+        g.fillStyle = INK; g.beginPath(); g.ellipse(cx, cy, 0.019 * S, 0.027 * S, 0, 0, 7); g.fill();
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx - 0.006 * S, cy - 0.006 * S, 0.0055 * S, 0, 7); g.fill();
+      }
+    }
+    g.fillStyle = FACE; g.fillRect(FX(-0.16), FY(0.105), 0.32 * S, 0.075 * S); // brows at the pose's emphasis offset
+    for (const sx of [-1, 1]) brush(FX(sx * 0.022), FY(0.056 + st.brow), FX(sx * 0.078), FY(0.070 + st.brow), FX(sx * 0.134), FY(0.070 + st.brow), 0.029 * S, 0.026 * S, 0.011 * S);
+    const mx = FX(0.003), my = FY(-0.113) + st.jaw * S * 0.6; // mouth: viseme shape + jaw drop
+    g.fillStyle = FACE; g.fillRect(FX(-0.055), FY(-0.088), 0.115 * S, 0.062 * S);
+    g.fillStyle = INK;
+    if (st.vis === 'M' || st.open < 0.04) brush(FX(-0.024), my + 0.004 * S, FX(0.004), my + 0.007 * S, FX(0.030), my - 0.006 * S, 0.004 * S, 0.0105 * S, 0.005 * S);
+    else if (st.vis === 'E') { g.beginPath(); g.ellipse(mx, my, 0.030 * S, (0.007 + 0.005 * st.open) * S, 0, 0, 7); g.fill(); }
+    else if (st.vis === 'O') { g.beginPath(); g.ellipse(mx, my, 0.0125 * S, 0.0145 * S, 0, 0, 7); g.fill(); }
+    else { g.beginPath(); g.ellipse(mx, my, 0.019 * S, (0.006 + 0.020 * st.open) * S, 0, 0, 7); g.fill(); }
+    tx.needsUpdate = true;
+  }
+  return { mat, update };
+}
+const V4_SPEAK = v4MakeSpeakFace();
+
+/* ---------------- jointed figure (spec §10.1) ----------------
+   The V3.4 body proportions, rebuilt on pivots: hip/knee/ankle per leg,
+   torso group at hip height, shoulder/elbow/wrist per arm (fist + open
+   hand variants), neck + head groups carrying the UNCHANGED V3.4 youngman
+   head (hair shell, ears, ink outline; speak material when opts.speak). */
+const v4ThighGeo = new THREE.CapsuleGeometry(0.075, 0.16, 3, 10);
+const v4ShinGeo = new THREE.CapsuleGeometry(0.062, 0.13, 3, 10);
+const v4BootGeo = new THREE.BoxGeometry(0.11, 0.07, 0.27);
+const v4UAGeo = new THREE.CapsuleGeometry(0.058, 0.17, 3, 10);
+const v4FAGeo = new THREE.CapsuleGeometry(0.052, 0.14, 3, 10);
+const v4PalmGeo = new THREE.SphereGeometry(0.057, 10, 8);
+const v4FingerGeo = new THREE.CapsuleGeometry(0.015, 0.026, 2, 6);
+const v4OFingerGeo = new THREE.CapsuleGeometry(0.0125, 0.042, 2, 6);
+function buildFigureV4(opts = {}) {
+  const fig = { seed: opts.seed || 1.37, seq: opts.seq || [[0, 'idle', {}]], blinkF: opts.blinkF || null };
+  const g = new THREE.Group(); fig.g = g;
+  const fire = opts.dress === 'fire';
+  const miner = opts.dress === 'miner';
+  const cloth = fire ? turnoutMat : miner ? minerVestMat : (opts.clothCol ? lambertL1(opts.clothCol) : (opts.officer ? CREW_MAT.officer : CREW_MAT.jacket));
+  const legMat = fire ? turnoutDarkMat : miner ? minerDarkMat : CREW_MAT.trousers;
+  const handMat = (fire || miner) ? gloveMat : ymSkinMat;
+  fig.pelvis = new THREE.Group(); fig.pelvis.position.y = V4_LEG; g.add(fig.pelvis);
+  const mkLeg = side => {
+    const hip = new THREE.Group(); hip.position.set(side * 0.095, 0, 0); fig.pelvis.add(hip);
+    const th = new THREE.Mesh(v4ThighGeo, legMat); th.position.y = -0.15; hip.add(th);
+    const knee = new THREE.Group(); knee.position.y = -V4_T; hip.add(knee);
+    const sh = new THREE.Mesh(v4ShinGeo, legMat); sh.position.y = -0.135; knee.add(sh);
+    const ank = new THREE.Group(); ank.position.y = -V4_S; knee.add(ank);
+    const boot = new THREE.Mesh(v4BootGeo, CREW_MAT.boot); boot.position.set(0, -0.04, 0.05); ank.add(boot);
+    return { hip, knee, ank };
+  };
+  fig.legL = mkLeg(-1); fig.legR = mkLeg(1);
+  fig.torso = new THREE.Group(); fig.pelvis.add(fig.torso);
+  const torso = new THREE.Mesh(torsoGeo, cloth); torso.scale.set(1, 1, 0.82); torso.position.y = 0.305; fig.torso.add(torso);
+  const torsoShell = new THREE.Mesh(torsoGeo, inkShellMatL1); torsoShell.scale.set(1.055, 1.045, 0.875); torsoShell.position.y = 0.305; fig.torso.add(torsoShell);
+  const mkHand = (side, open) => {
+    const h = new THREE.Group();
+    const palm = new THREE.Mesh(v4PalmGeo, handMat);
+    if (open) { palm.scale.set(0.98, 1.15, 0.42); palm.position.y = -0.048;
+      for (let i = 0; i < 4; i++) { const fg = new THREE.Mesh(v4OFingerGeo, handMat); fg.position.set(-0.039 + i * 0.026, -0.125, 0); fg.rotation.z = (0.039 - i * 0.026) * 1.2; h.add(fg); }
+      const th = new THREE.Mesh(v4OFingerGeo, handMat); th.position.set(-side * 0.055, -0.055, 0.004); th.rotation.z = side * 0.9; h.add(th);
+    } else { palm.scale.set(1, 0.92, 1.12); palm.position.set(0, -0.042, 0.004);
+      for (let i = 0; i < 3; i++) { const fg = new THREE.Mesh(v4FingerGeo, handMat); fg.position.set(-0.032 + i * 0.032, -0.088, 0.028); fg.rotation.x = -2.0; h.add(fg); }
+      const th = new THREE.Mesh(v4FingerGeo, handMat); th.position.set(-side * 0.052, -0.05, 0.018); th.rotation.z = side * 0.8; h.add(th);
+    }
+    h.add(palm); return h;
+  };
+  const mkArm = side => {
+    const sh = new THREE.Group(); sh.position.set(side * V4_SX, V4_SY, 0); fig.torso.add(sh);
+    const ua = new THREE.Mesh(v4UAGeo, cloth); ua.position.y = -0.14; sh.add(ua);
+    const el = new THREE.Group(); el.position.y = -V4_UA; sh.add(el);
+    const fa = new THREE.Mesh(v4FAGeo, cloth); fa.position.y = -0.13; el.add(fa);
+    const wr = new THREE.Group(); wr.position.y = -V4_FA; el.add(wr);
+    const fist = mkHand(side, false), open = mkHand(side, true);
+    open.visible = false; wr.add(fist); wr.add(open);
+    return { sh, el, wr, fist, open };
+  };
+  if (fire) { // SCBA pack + tank (peeth par) + chest radio
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.44, 0.13), scbaMat);
+    pack.position.set(0, 0.36, -0.235); fig.torso.add(pack);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.40, 12), scbaTankMat);
+    tank.position.set(0, 0.37, -0.325); fig.torso.add(tank);
+    const radio = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.045), scbaMat);
+    radio.position.set(0.14, 0.47, 0.185); radio.rotation.x = 0.15; fig.torso.add(radio);
+    fig.scbaPack = pack;
+  }
+  fig.armL = mkArm(-1); fig.armR = mkArm(1);
+  fig.neck = new THREE.Group(); fig.neck.position.set(0, 0.67, 0); fig.torso.add(fig.neck);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.14, 10), ymSkinMat); fig.neck.add(neck);
+  fig.head = new THREE.Group(); fig.head.position.set(0, 0.20, 0); fig.neck.add(fig.head);
+  if (opts.speak) fig.speak = v4MakeSpeakFace();   // har bolne wale ki apni face copy
+  const head = new THREE.Mesh(headGeo, opts.speak ? fig.speak.mat : faceMatL1); head.scale.set(1.02, 0.96, 0.99); fig.head.add(head);
+  const shell = new THREE.Mesh(headGeo, inkShellMatL1); shell.scale.set(1.081, 1.018, 1.049); fig.head.add(shell);
+  addYoungmanHead(fig.head, hairGeoCrew);
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(earGeoL1, ymSkinMat); ear.scale.set(0.45, 1, 0.72); ear.position.set(sx * 0.248, -0.028, -0.040); fig.head.add(ear);
+  }
+  if (opts.helmet) {
+    const hm = new THREE.Mesh(new THREE.SphereGeometry(0.272, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), CREW_MAT.helmet);
+    hm.scale.set(1.02, 0.96, 0.99); hm.position.y = 0.015; fig.head.add(hm);
+  }
+  if (fire) fireHelmet(fig, opts.helmetCol != null ? opts.helmetCol : 0xe8b400);
+  if (miner) minerHelmet(fig, opts.helmetCol != null ? opts.helmetCol : 0xe8b400);
+  if (opts.scale) g.scale.setScalar(opts.scale);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  if (!opts.noCount) CREW_TOTAL++;
+  return fig;
+}
+
+/* ---------------- pose application ---------------- */
+function v4ApplyPose(fig, P) {
+  const drop = l => V4_T * (1 - l[3]) * Math.cos(l[0]) + V4_S * Math.cos(l[0] + l[1]) + V4_FH;
+  fig.pelvis.position.y = Math.max(drop(P.lL), drop(P.lR)) + P.y * V4_SC;   // FK ground solve (spec §3)
+  fig.pelvis.position.x = P.x * V4_SC;
+  const leg = (o, l) => { o.hip.rotation.x = -l[0]; o.knee.rotation.x = -l[1]; o.ank.rotation.x = -l[2]; o.hip.position.y = l[3] * 0.35; };
+  leg(fig.legL, P.lL); leg(fig.legR, P.lR);
+  fig.torso.rotation.set(P.lean, 0, -P.tilt); fig.torso.scale.y = P.tsy;
+  const arm = (o, a, side) => {
+    o.sh.position.y = V4_SY + P.sh * V4_SC;
+    o.sh.rotation.set(-a[0], 0, side * 0.08);
+    o.el.rotation.x = -a[1]; o.wr.rotation.x = -a[2] * 0.6;
+  };
+  arm(fig.armL, P.aL, -1); arm(fig.armR, P.aR, 1);
+  if (P.qL) { fig.armL.sh.quaternion.copy(P.qL.sh); fig.armL.el.quaternion.copy(P.qL.el); }
+  if (P.qR) { fig.armR.sh.quaternion.copy(P.qR.sh); fig.armR.el.quaternion.copy(P.qR.el); }
+  fig.armL.fist.visible = P.hL !== 'open'; fig.armL.open.visible = P.hL === 'open';
+  fig.armR.fist.visible = P.hR !== 'open'; fig.armR.open.visible = P.hR === 'open';
+  fig.neck.rotation.x = -P.lookY * 0.22;
+  fig.head.rotation.set(0, P.turn * 0.6, P.hd);
+  fig.head.position.y = 0.20 + P.hy * V4_SC;
+}
+
+/* ---------------- ?test=v4walk — the 5-second MOTION TEST (spec: V4_PLAN §5) ----------------
+   Choreography re-timed to the MEASURED line 5 (3.312 s @MAI_03/110 — the
+   plan's frame map assumed ~2.1 s; SCRIPT_V4's rule is that boundaries
+   follow measured timings): walk f0-34, settle + rail grip f34-48, speak
+   f48-150 with the line starting at 1.600 s. Walk root speed = pace x
+   0.674 x 1.304 = 1.274 m/s (spec §3) integrated through the 6 f seq fade. */
+
+/* ================= FILM LAYER — 6 Miners vs 1 Collapsing Tunnel =================
+   17 shots / 2201 frames, beats_miners.json ke frame map par (tables.js).
+   Character action: pickaxe swing (tool contact), bucket line (hand-to-hand),
+   team beam lift (beam-matrix grip points), crawl (prone, passage ke andar),
+   plank/stretcher carry + carry-run, second-collapse chase. Sab kuch frame
+   n ka pure function — chunk-safe. Physics audit isi file me (AUDIT_ONLY,
+   sliced: ?audit=1&from=F&to=T). */
+const AUDIT_ONLY = new URLSearchParams(location.search).get('audit') === '1';
+const AUD_FROM = parseInt(new URLSearchParams(location.search).get('from') || '0');
+const AUD_TO = parseInt(new URLSearchParams(location.search).get('to') || String(TOTAL_FRAMES));
+
+/* ---------- helpers ---------- */
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+function rtrack(keys) { // keys: [frame, x, y, z, yaw] — linear, <=1f segment = snap
+  return n => {
+    let a = keys[0], b = keys[keys.length - 1];
+    for (let i = 0; i < keys.length - 1; i++) if (n >= keys[i][0] && n <= keys[i + 1][0]) { a = keys[i]; b = keys[i + 1]; break; }
+    if (n < keys[0][0]) { a = b = keys[0]; }
+    const span = b[0] - a[0];
+    if (span <= 1) return { p: V3(b[1], b[2], b[3]), yaw: b[4] };
+    const t = (n - a[0]) / span;
+    return { p: V3(a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t), yaw: a[4] + (b[4] - a[4]) * t };
+  };
+}
+function ptrack(keys) { // scalar smoothstep track [[frame, value], ...]
+  return n => {
+    if (n <= keys[0][0]) return keys[0][1];
+    for (let i = 0; i < keys.length - 1; i++) {
+      const a = keys[i], b = keys[i + 1];
+      if (n <= b[0]) { const t = ss(a[0], b[0], n); return a[1] + (b[1] - a[1]) * t; }
+    }
+    return keys[keys.length - 1][1];
+  };
+}
+/* leg IK (engine convention; firefighters film_layer se): ankle target
+   pelvis space me (metres, y negative-down). */
+function legTo(P, side, tx, ty, tz) {
+  const r0 = Math.hypot(ty, tz);
+  const r = Math.min(Math.max(r0, 0.12), V4_T + V4_S - 0.004);
+  const th = Math.atan2(tz, -ty);
+  const al = Math.acos(Math.min(1, Math.max(-1, (V4_T * V4_T + r * r - V4_S * V4_S) / (2 * V4_T * r))));
+  const be = Math.acos(Math.min(1, Math.max(-1, (V4_S * V4_S + r * r - V4_T * V4_T) / (2 * V4_S * r))));
+  const hip = th + al, knee = -(al + be);
+  const ank = -0.10 - (hip + knee);
+  if (side < 0) P.lL = [hip, knee, ank, 0]; else P.lR = [hip, knee, ank, 0];
+}
+const FACE_Z = -10.05;   // plug ka chamber-side rock face (dig target plane)
+
+/* ================= CAST ================= */
+const FOR = buildFigureV4({speak: true, dress: 'miner', helmetCol: 0xf0efe8, seed: 1.37, scale: 1.1});  // foreman, safed helmet
+const DIG = buildFigureV4({speak: true, dress: 'miner', helmetCol: 0xe8b400, seed: 2.11, scale: 1.1});  // digger
+const HUR = buildFigureV4({speak: true, dress: 'miner', helmetCol: 0xe8b400, seed: 2.93, scale: 1.1});  // hurt
+const M4 = buildFigureV4({dress: 'miner', helmetCol: 0xd8541e, seed: 3.71, scale: 1.1});
+const M5 = buildFigureV4({dress: 'miner', helmetCol: 0x3f9a8c, seed: 4.37, scale: 1.1});
+const M6 = buildFigureV4({dress: 'miner', helmetCol: 0xe8b400, seed: 5.02, scale: 1.1});
+const CAST = [FOR, DIG, HUR, M4, M5, M6];
+for (const f of CAST) scene.add(f.g);
+
+/* headlamps: har miner par spot + cone (head se parent — jidhar sar, udhar roshni) */
+const lampCones = [];
+function addLamp(fig, intensity) {
+  const spot = new THREE.SpotLight(0xffd9a0, intensity, 17, 0.46, 0.65, 1.6);
+  spot.position.set(0, 0.15, 0.29);
+  spot.target.position.set(0, -0.55, 6);
+  fig.head.add(spot); fig.head.add(spot.target);
+  const coneGeo = new THREE.ConeGeometry(0.62, 3.4, 18, 1, true);
+  coneGeo.translate(0, -1.7, 0);
+  const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color: 0xffca7a, transparent: true, opacity: 0.062, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false}));
+  cone.position.set(0, 0.15, 0.29); cone.rotation.x = -Math.PI / 2 + 0.16;
+  fig.head.add(cone);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTex, color: 0xffe2ae, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.85}));
+  glow.position.set(0, 0.15, 0.315); glow.scale.setScalar(0.23); fig.head.add(glow);
+  lampCones.push({spot, cone, glow, base: intensity});
+  return spot;
+}
+addLamp(FOR, 60); addLamp(DIG, 60); addLamp(HUR, 55); addLamp(M4, 50); addLamp(M5, 50); addLamp(M6, 50);
+
+/* ================= SEQUENCES ================= */
+const W4 = WORDS_T[4], W6 = WORDS_T[6], W11 = WORDS_T[11], W15 = WORDS_T[15];
+const LT = n => LINES_T[n - 1];
+FOR.seq = [[0, 'idle', {}], [441, 'talk', {t0: LT(4).t0, words: W4, emo: 1.0, gBlock: 8}], [549, 'idle', {}],
+  [1067, 'walk', {pace: 1.9, amp: 1.1}], [1160, 'idle', {}],
+  [1715, 'walk', {pace: 2.0, amp: 1.1}], [1805, 'idle', {}],
+  [1824, 'talk', {t0: LT(15).t0, words: W15, emo: 1.1, gBlock: 8}], [1911, 'idle', {}],
+  [1912, 'walk', {pace: 3.0, amp: 1.2}], [2042, 'idle', {}]];
+DIG.seq = [[0, 'idle', {}], [150, 'walk', {pace: 1.45, amp: 0.8}], [215, 'idle', {}],
+  [712, 'talk', {t0: LT(6).t0, words: W6, emo: 1.0, gBlock: 8, noGest: true}], [807, 'idle', {}],
+  [1690, 'walk', {pace: 2.0, amp: 1.1}], [1790, 'idle', {}],
+  [1912, 'walk', {pace: 3.0, amp: 1.2}], [2055, 'idle', {}]];
+HUR.seq = [[0, 'idle', {}], [1316, 'talk', {t0: LT(11).t0, words: W11, emo: 0.45, gBlock: 16, noGest: true}], [1446, 'idle', {}]];
+M4.seq = [[0, 'idle', {}], [160, 'walk', {pace: 1.45, amp: 0.8}], [186, 'idle', {}],
+  [1500, 'walk', {pace: 2.2, amp: 1.1}], [1555, 'idle', {}],
+  [1800, 'walk', {pace: 1.85, amp: 1.05}], [1885, 'idle', {}],
+  [1886, 'walk', {pace: 2.0, amp: 1.1}], [1912, 'walk', {pace: 2.9, amp: 1.2}], [2063, 'idle', {}]];
+M5.seq = [[0, 'idle', {}], [165, 'walk', {pace: 1.45, amp: 0.8}], [190, 'idle', {}],
+  [1449, 'walk', {pace: 1.9, amp: 1.0}], [1507, 'idle', {}],
+  [1637, 'walk', {pace: 1.9, amp: 1.1}], [1660, 'idle', {}],
+  [1755, 'walk', {pace: 2.2, amp: 1.0}], [1830, 'idle', {}],
+  [1831, 'walk', {pace: 1.45, amp: 0.8}], [1860, 'idle', {}],
+  [1912, 'walk', {pace: 3.0, amp: 1.2}], [2048, 'idle', {}]];
+M6.seq = [[0, 'idle', {}], [1068, 'walk', {pace: 1.9, amp: 1.1}], [1160, 'idle', {}],
+  [1830, 'walk', {pace: 1.45, amp: 0.8}], [1885, 'idle', {}],
+  [1886, 'walk', {pace: 2.6, amp: 1.15}], [1912, 'walk', {pace: 2.9, amp: 1.2}], [2063, 'idle', {}]];
+
+/* ================= ROOT TRACKS ================= */
+const PI = Math.PI;
+const FOR_ROOT = rtrack([[0, -0.6, 0, -15.0, 0.9], [277, -0.6, 0, -15.0, 0.9], [278, -1.95, 0, -16.2, 0], [436, -1.95, 0, -16.2, 0],
+  [437, -0.6, 0, -14.6, 0.3], [708, -0.6, 0, -14.6, 0.3], [709, -1.6, 0, -13.8, 2.8], [809, -1.6, 0, -13.8, 2.8],
+  [810, -0.9, 0, -12.8, 2.6], [930, -0.9, 0, -12.8, 2.6], [931, -1.2, 0, -17.8, 3.0], [1064, -1.2, 0, -17.8, 3.0],
+  [1065, -2.2, 0, -17.2, 1.4], [1067, -2.2, 0, -17.2, 1.4], [1160, 2.7, 0, -19.45, 0.6], [1194, 2.7, 0, -19.45, 0.6],
+  [1195, 1.6, 0, -15.6, 2.4], [1312, 1.6, 0, -15.6, 2.4], [1313, 0.1, 0, -14.9, 0.5], [1448, 0.1, 0, -14.9, 0.5],
+  [1449, -0.6, 0, -12.4, 0.9], [1554, -0.6, 0, -12.4, 0.9], [1555, -0.6, 0, -12.4, 0], [1584, 0.3, 0, -11.2, 0],
+  [1715, 0.3, 0, -4.9, 0], [1760, 1.5, 0, -2.6, 0.15], [1805, 1.2, 0, 0.8, 0.3], [1911, 1.2, 0, 0.8, 0.3], [1912, 1.2, 0, 0.8, 0],
+  [1962, -0.5, 0, 24.0, 0], [2042, -0.9, 0, 32.2, 0], [2072, -0.9, 0, 32.2, 0], [2073, 3.4, 0, 34.6, 2.8], [2200, 3.4, 0, 34.6, 2.8]]);
+const DIG_ROOT = rtrack([[0, 0.4, 0, -11.6, 0.4], [141, 0.4, 0, -11.6, 0.4], [142, 0.4, 0, -11.6, 0.15], [149, 0.4, 0, -11.6, 0.15],
+  [215, 0.55, 0, -13.85, 0.15], [277, 0.55, 0, -13.85, 0.15], [278, -1.17, 0, -15.55, 0], [436, -1.17, 0, -15.55, 0],
+  [437, -1.17, 0, -15.55, 2.9], [708, -1.17, 0, -15.55, 2.9], [709, 0.3, 0, -11.35, 0], [930, 0.3, 0, -11.35, 0],
+  [931, -0.8, 0, -18.6, 2.9], [1064, -0.8, 0, -18.6, 2.9], [1065, 1.68, 0.42, -20.3, 0], [1194, 1.68, 0.42, -20.3, 0],
+  [1195, 0.9, 0, -13.4, 2.6], [1448, 0.9, 0, -13.4, 2.6], [1449, 1.35, 0, -12.15, 0], [1554, 1.35, 0, -12.15, 0],
+  [1555, 0.35, 0, -13.6, 0], [1559, 0.35, 0, -13.6, 0], [1560, 0.35, 0, -11.2, 0], [1690, 0.35, 0, -4.9, 0],
+  [1790, 2.3, 0, 1.2, 0.3], [1911, 2.3, 0, 1.2, 0.3], [1912, 2.3, 0, 1.2, 0], [1940, 0.4, 0, 10.0, 0], [1965, -1.5, 0, 24.0, 0],
+  [2051, -2.7, 0, 32.8, 0], [2072, -2.7, 0, 32.8, 0], [2073, 4.3, 0, 36.9, 2.9], [2200, 4.3, 0, 36.9, 2.9]]);
+const HUR_ROOT = rtrack([[0, 1.6, 0, -14.2, 2.8], [277, 1.6, 0, -14.2, 2.8], [278, -0.39, 0, -14.95, 0], [436, -0.39, 0, -14.95, 0],
+  [437, -0.39, 0, -14.95, 2.7], [708, -0.39, 0, -14.95, 2.7], [709, 0.9, 0, -13.9, 2.9], [809, 0.9, 0, -13.9, 2.9],
+  [810, 1.1, 0, -13.9, 0.3], [930, 1.1, 0, -13.9, 0.3], [931, 1.4, 0, -17.6, 3.0], [1064, 1.4, 0, -17.6, 3.0],
+  [1065, 2.13, 0.42, -20.3, 0], [1194, 2.13, 0.42, -20.3, 0], [1195, 1.1, 0, -13.9, 0.3], [2200, 1.1, 0, -13.9, 0.3]]);
+const M4_ROOT = rtrack([[0, -1.8, 0, -17.5, 2.6], [159, -1.8, 0, -17.5, 2.6], [160, -1.8, 0, -17.5, 0.2], [186, -1.7, 0, -16.6, 0.2],
+  [277, -1.7, 0, -16.6, 0.2], [278, 0.39, 0, -14.95, 0], [436, 0.39, 0, -14.95, 0], [437, 0.39, 0, -14.95, 2.8], [708, 0.39, 0, -14.95, 2.8],
+  [709, -0.7, 0, -14.6, 2.7], [809, -0.7, 0, -14.6, 2.7], [810, 0.65, 0, -12.3, 0.35], [930, 0.65, 0, -12.3, 0.35],
+  [931, 0.2, 0, -17.9, 3.0], [1064, 0.2, 0, -17.9, 3.0], [1065, 2.34, 0.42, -19.7, PI], [1194, 2.34, 0.42, -19.7, PI],
+  [1195, 2.6, 0, -13.2, 2.8], [1448, 2.6, 0, -13.2, 2.8], [1449, 1.35, 0, -15.35, 0], [1499, 1.35, 0, -15.35, 0], [1554, 1.35, 0, -15.35, 0],
+  [1555, 0.9, 0, -11.3, 0], [1689, 0.9, 0, -11.3, 0], [1690, 0.42, 0, -11.2, 0], [1800, 0.42, 0, -4.9, 0],
+  [1885, -0.9, 0, -0.3, 0.2], [1911, -0.9, 0, -0.3, 0.2], [1912, 0.6, 0, -1.2, 0], [1918, 0.6, 0, -1.2, 0], [1975, 0.2, 0, 22.8, 0],
+  [2063, 0.0, 0, 31.1, 0], [2072, 1.15, 0, 30.6, 0], [2073, 4.1, 0, 34.2, 2.6], [2200, 4.1, 0, 34.2, 2.6]]);
+const M5_ROOT = rtrack([[0, 2.2, 0, -19.5, 2.9], [164, 2.2, 0, -19.5, 2.9], [165, 2.2, 0, -19.5, 0.2], [190, 2.1, 0, -18.7, 0.2],
+  [277, 2.1, 0, -18.7, 0.2], [278, 1.17, 0, -15.55, 0], [436, 1.17, 0, -15.55, 0], [437, 1.17, 0, -15.55, 2.8], [708, 1.17, 0, -15.55, 2.8],
+  [709, 1.8, 0, -14.8, 2.8], [809, 1.8, 0, -14.8, 2.8], [810, 1.55, 0, -15.4, 0.35], [930, 1.55, 0, -15.4, 0.35],
+  [931, 2.4, 0, -17.4, 3.0], [1064, 2.4, 0, -17.4, 3.0], [1065, 1.93, 0.42, -19.7, PI], [1194, 1.93, 0.42, -19.7, PI],
+  [1195, 2.9, 0, -13.6, 2.7], [1448, 2.9, 0, -13.6, 2.7], [1449, 2.9, 0, -13.6, 2.7], [1478, 1.9, 0, -10.6, 0.4], [1507, 0.35, 0, -11.2, 0],
+  [1637, 0.35, 0, -4.9, 0], [1690, 0.55, 0, -2.7, 0], [1754, 0.55, 0, -2.7, 0], [1755, 0.35, 0, -2.76, 0], [1820, 0.58, 0, 1.89, 0], [1830, 0.6, 0, 2.25, 0],
+  [1860, -1.5, 0, 1.6, 0.3], [1911, -1.5, 0, 1.6, 0.3], [1912, -1.5, 0, 1.6, 0], [1960, 1.8, 0, 24.0, 0],
+  [2045, 2.7, 0, 32.8, 0], [2072, 2.7, 0, 32.8, 0], [2073, 7.6, 0, 33.9, 3.0], [2200, 7.6, 0, 33.9, 3.0]]);
+const M6_ROOT = rtrack([[0, -2.4, 0, -22.5, 2.7], [277, -2.4, 0, -22.5, 2.7], [278, 1.95, 0, -16.2, 0], [436, 1.95, 0, -16.2, 0],
+  [437, 1.95, 0, -16.2, 2.8], [708, 1.95, 0, -16.2, 2.8], [709, 2.5, 0, -15.0, 2.8], [809, 2.5, 0, -15.0, 2.8],
+  [810, 2.3, 0, -16.8, 0.6], [930, 2.3, 0, -16.8, 0.6], [931, 3.0, 0, -18.2, 3.0], [1064, 3.0, 0, -18.2, 3.0],
+  [1065, -2.9, 0, -17.6, 1.2], [1067, -2.9, 0, -17.6, 1.2], [1160, 2.15, 0, -19.4, 0.5], [1194, 2.15, 0, -19.4, 0.5],
+  [1195, 3.1, 0, -14.4, 2.8], [1448, 3.1, 0, -14.4, 2.8], [1449, 2.9, 0, -16.4, 2.9], [1519, 2.9, 0, -16.4, 2.9],
+  [1620, 0.42, 0, -11.2, 0], [1750, 0.42, 0, -4.9, 0], [1755, 0.35, 0, -5.84, 0], [1820, 0.58, 0, -1.19, 0], [1830, 0.6, 0, -1.25, 0],
+  [1885, -0.5, 0, 0.2, 0.3], [1911, -0.5, 0, 0.2, 0.3], [1912, 0.6, 0, 2.2, 0], [1918, 0.6, 0, 2.2, 0], [1975, 0.2, 0, 26.2, 0],
+  [2063, 0.0, 0, 34.5, 0], [2072, -1.15, 0, 35.0, 0], [2073, 6.3, 0, 36.8, 2.9], [2200, 6.3, 0, 36.8, 2.9]]);
+
+/* crawl windows: [fig, f0, f1, z0, z1] — root z in tick se (rtrack upar yahi deta hai) */
+const CRAWLS = [[M5, 1507, 1637], [DIG, 1560, 1690], [FOR, 1585, 1715], [M6, 1620, 1750], [M4, 1690, 1800]];
+function crawlAt(fig, n) { for (const c of CRAWLS) if (fig === c[0] && n >= c[1] && n <= c[2]) return c; return null; }
+
+/* ================= PROPS ================= */
+// pickaxe (film layer DIG ke haathon se chalata hai — single source: swing arc)
+const PICK = new THREE.Group();
+{
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.95, 8),
+    new THREE.MeshStandardMaterial({color: 0x8a6134, roughness: 0.8}));
+  handle.position.y = 0.475; PICK.add(handle);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.06, 0.66),
+    new THREE.MeshStandardMaterial({color: 0x777d84, roughness: 0.35, metalness: 0.85}));
+  blade.position.y = 0.95; PICK.add(blade);
+  for (const sz of [-1, 1]) {
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.16, 6),
+      new THREE.MeshStandardMaterial({color: 0x777d84, roughness: 0.35, metalness: 0.85}));
+    tip.rotation.x = sz * PI / 2; tip.position.set(0, 0.95, sz * 0.40); PICK.add(tip);
+  }
+  PICK.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  scene.add(PICK);
+}
+/* pick swing angle: alpha -0.90 = head up-back (raised), +0.95 = strike.
+   Cycle 26f: recover+raise (u<0.55), strike accelerating (0.55-0.75), dwell. */
+function pickAlphaAt(n) {
+  const u = (((n % 26) + 26) % 26) / 26;
+  if (u < 0.55) return 0.95 - 1.85 * ss(0, 1, u / 0.55);       // strike position se uthana (recover+raise)
+  if (u < 0.75) { const k = (u - 0.55) / 0.20; return -0.90 + 1.85 * k * k; }  // strike (accelerating)
+  return 0.95;                                                  // impact dwell (1-2f)
+}
+// buckets (3) — bucket line S7
+const BUCKETS = [];
+{
+  const bm = new THREE.MeshStandardMaterial({color: 0x5a5148, roughness: 0.55, metalness: 0.6});
+  for (let i = 0; i < 3; i++) {
+    const b = new THREE.Group();
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.15, 0.30, 12, 1, true), bm);
+    cup.position.y = 0.15; b.add(cup);
+    const bot = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.02, 12), bm);
+    bot.position.y = 0.01; b.add(bot);
+    const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.14, 0.10, 10), rockDarkMat);
+    fill.position.y = 0.24; fill.name = 'fill'; b.add(fill);
+    const hd = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.016, 6, 14, PI), steelMat);
+    hd.position.y = 0.30; b.add(hd);
+    b.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    scene.add(b); BUCKETS.push(b);
+  }
+}
+const BUCKET_STOPS = [V3(0.3, 0.62, -10.85), V3(0.65, 0.72, -12.3), V3(1.1, 0.72, -13.9), V3(1.55, 0.72, -15.4), V3(2.3, 1.02, -16.9)];
+const BUCKET_PHASES = [0, 0.16, 0.33, 0.50, 0.66, 0.74, 1.0];
+function bucketPos(k, n) { // cycle 78f; stops par dwell, legs par ss-move; return leg neeche se
+  const ph = (((n - 810) / 78 + k / 3) % 1 + 1) % 1;
+  const stops = BUCKET_STOPS;
+  if (ph < 0.74) {
+    let i = 0; while (i < 4 && ph > BUCKET_PHASES[i + 1]) i++;
+    const a = stops[i], b = stops[Math.min(4, i + 1)];
+    const span = BUCKET_PHASES[i + 1] - BUCKET_PHASES[i];
+    const moveT = Math.min(1, Math.max(0, (ph - BUCKET_PHASES[i] - span * 0.45) / (span * 0.55)));
+    const p = a.clone().lerp(b, ss(0, 1, moveT));
+    return {p, tilt: 0, seg: i, ph, moveT};
+  }
+  const k2 = ss(0, 1, (ph - 0.74) / 0.26);
+  const p = stops[4].clone().lerp(stops[0], k2); p.y -= 0.35 * Math.sin(k2 * PI); p.x += 0.55 * Math.sin(k2 * PI);
+  if (ph > 0.70 && ph < 0.78) return {p, tilt: 1.6 * ss(0.70, 0.74, ph) * (1 - ss(0.74, 0.78, ph)), seg: 4, ph, moveT: 1};
+  return {p, tilt: 0, seg: 5, ph, moveT: 1};
+}
+// plank / stretcher
+const PLANK = new THREE.Group();
+{
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.055, 2.3),
+    new THREE.MeshStandardMaterial({map: timberTex, roughness: 0.85}));
+  bed.position.y = 0.10; PLANK.add(bed);
+  for (const sx of [-1, 1]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 3.0, 8),
+      new THREE.MeshStandardMaterial({color: 0x8a6134, roughness: 0.8}));
+    pole.rotation.x = PI / 2; pole.position.set(sx * 0.30, 0.10, 0); PLANK.add(pole);
+  }
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.02, 0.09),
+    new THREE.MeshStandardMaterial({color: 0x8a2f24, roughness: 0.8}));
+  strap.position.y = 0.145; strap.position.z = 0.3; PLANK.add(strap);
+  const strap2 = strap.clone(); strap2.position.z = -0.45; PLANK.add(strap2);
+  PLANK.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  scene.add(PLANK);
+}
+/* plank ka safar: [frame, x, y, z, yaw] — y = bed base height */
+const PLANK_TRACK = rtrack([[0, 2.95, 0.02, -15.6, 1.35], [1448, 2.95, 0.02, -15.6, 1.35],
+  [1449, 1.35, 0.02, -13.9, 0], [1455, 1.35, 0.02, -13.9, 0], [1479, 1.35, 0.72, -13.9, 0], [1554, 1.35, 0.72, -13.9, 0],
+  [1555, 1.0, 0.72, -11.7, 0], [1559, 1.0, 0.72, -11.7, 0], [1560, 0.35, 0.14, -11.6, 0], [1690, 0.35, 0.14, -4.3, 0],
+  [1754, 0.35, 0.14, -4.3, 0], [1755, 0.35, 0.62, -4.3, 0], [1820, 0.58, 0.62, 0.35, 0], [1830, 0.6, 0.10, 0.5, 0], [1905, 0.6, 0.10, 0.5, 0],
+  [1918, 0.6, 0.80, 0.5, 0], [1975, 0.2, 0.80, 24.5, 0], [2063, 0.0, 0.80, 32.8, 0], [2072, 0.0, 0.80, 32.8, 0],
+  [2073, 5.2, 0.10, 35.5, 0.9], [2200, 5.2, 0.10, 35.5, 0.9]]);
+/* lift mound: lifters is par khade hote hain (root y 0.42) */
+{
+  const mg = new THREE.Group();
+  for (let i = 0; i < 14; i++) {
+    const c = rockChunk(rr(0.20, 0.38));
+    const a = rnd() * PI * 2, rad = rnd() * 0.85;
+    c.position.set(2.05 + Math.cos(a) * rad * 1.05, 0.10 + rnd() * 0.22, -20 + Math.sin(a) * rad * 0.55);
+    mg.add(c);
+  }
+  scene.add(mg);
+}
+/* debris: A = pehla collapse (plug ke saamne), B = dusra (gallery, group ke peeche) */
+function makeDebris(count, cx, cy, cz, spread) {
+  const arr = [];
+  for (let i = 0; i < count; i++) {
+    const c = rockChunk(rr(0.12, 0.29));
+    const x0 = cx + rr(-spread, spread), z0 = cz + rr(-0.8, 0.8);
+    const landY = 0.10 + rnd() * 0.25, delay = rnd() * 14;
+    scene.add(c);
+    arr.push({m: c, x0, y0: cy + rr(-0.3, 0.5), z0, landY, landZ: z0 + rr(0.2, 0.9), delay, spin: rr(1, 3)});
+  }
+  return arr;
+}
+const DEBRIS_A = makeDebris(14, 0, 3.3, -10.7, 1.5);
+const DEBRIS_B = makeDebris(12, 0, 3.3, -4.6, 1.6);
+function debrisAt(d, n, f0) {
+  const t = (n - f0 - d.delay) / 30;
+  if (t <= 0) { d.m.position.set(d.x0, d.y0, d.z0); d.m.rotation.set(0, 0, 0); return; }
+  const y = Math.max(d.landY, d.y0 - 4.9 * t * t);
+  const k = Math.min(1, (d.y0 - y) / Math.max(0.01, d.y0 - d.landY));
+  d.m.position.set(d.x0, y, d.z0 + (d.landZ - d.z0) * k);
+  d.m.rotation.set(d.spin * t * 2, d.spin * t, 0);
+}
+/* portal rubble (S17 — mine sealed) */
+const PORTAL_RUBBLE = new THREE.Group();
+{
+  for (let i = 0; i < 16; i++) {
+    const c = rockChunk(rr(0.4, 0.95));
+    const a = rnd() * PI * 2, rad = rnd() * 1.9;
+    c.position.set(Math.cos(a) * rad * 1.2, 0.25 + rnd() * 1.1 * (1 - rad / 2.4), 29.2 + Math.sin(a) * rad * 0.5);
+    PORTAL_RUBBLE.add(c);
+  }
+  PORTAL_RUBBLE.visible = false; scene.add(PORTAL_RUBBLE);
+}
+
+const speakClosed = {FOR: false, DIG: false, HUR: false};
+function closeSpeak(fig, key) { if (!speakClosed[key]) { fig.speak.update({vis: 'M', open: 0, cheek: 0.12, brow: 0, look: 0, blink: 0, jaw: 0}); speakClosed[key] = true; } }
+function talkFace(fig, key, P, words, t0, n, look) {
+  speakClosed[key] = false;
+  if (words) { const lt = n / 30 - t0; const [vis] = v4VisAt(words, lt, fig.seed); const open = v4SpeechOpen(words, lt, fig.seed);
+    fig.speak.update({vis, open, cheek: 0.3 + 0.55 * open, brow: P.brow, look: look || 0, blink: P.blink, jaw: 0.011 * open});
+  } else fig.speak.update({vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: P.look || 0, blink: P.blink, jaw: P.jaw});
+}
+
+/* ================= POSE OVERLAYS (tick me P par lagte hain) ================= */
+const _tw = new THREE.Vector3(), _tl = new THREE.Vector3();
+function torsoTarget(fig, wp) { // world point -> torso-local metres (fire pattern)
+  fig.torso.updateWorldMatrix(true, false);
+  const t = fig.torso.worldToLocal(wp.clone());
+  const d = Math.hypot(t.x, t.y, t.z); if (d > 0.52) t.multiplyScalar(0.52 / d);
+  return [t.x, t.y, t.z];
+}
+function worldGrip(fig, side, targetW) { // applyPose ke BAAD world IK (beam/pick/plank grips)
+  const pole = targetW.clone(); pole.y -= 0.35;
+  v4SolveArmWorld(fig, side, targetW, pole, 1);
+}
+/* --- pick swing: DIG dono haath handle par; tip strike par face plane par --- */
+let pickTipW = new THREE.Vector3(), pickGripL = new THREE.Vector3(), pickGripR = new THREE.Vector3();
+function pickPose(n) {
+  const a = pickAlphaAt(n);
+  const sk = (a + 0.90) / 1.85; // 0 = raised, 1 = strike: haath handle par slide karte hain
+  DIG.torso.updateMatrixWorld(true);
+  const B = DIG.torso.localToWorld(new THREE.Vector3(0, 0.40 - 0.04 * sk, 0.42 - 0.06 * sk));
+  PICK.position.copy(B); PICK.rotation.set(a, DIG.g.rotation.y, 0, 'YXZ');
+  PICK.updateMatrixWorld(true);
+  pickGripL = PICK.localToWorld(new THREE.Vector3(0, 0.18, 0));
+  pickGripR = PICK.localToWorld(new THREE.Vector3(0, 0.55 - 0.33 * sk, 0));
+  pickTipW = PICK.localToWorld(new THREE.Vector3(0, 0.95, 0.48));
+}
+function pickHoldPose(n) { // breakthrough ke baad: pick kandhe par, DIG bol raha hai
+  DIG.torso.updateMatrixWorld(true);
+  const B = DIG.torso.localToWorld(new THREE.Vector3(0.30, 0.52, 0.18));
+  PICK.position.copy(B); PICK.rotation.set(0.5, DIG.g.rotation.y, 1.15, 'YXZ');
+  PICK.updateMatrixWorld(true);
+  pickGripL = PICK.localToWorld(new THREE.Vector3(0, 0.15, 0));
+  pickGripR = PICK.localToWorld(new THREE.Vector3(0, 0.45, 0));
+}
+/* --- beam lift: grip points beam matrix se (single source) --- */
+const LIFTERS = [{fig: DIG, gx: 2.0}, {fig: M5, gx: 2.3}, {fig: HUR, gx: 2.55}, {fig: M4, gx: 2.8}];
+function beamAngleAt(n) {
+  if (n < 931) return 0;
+  if (n < 1065) return -0.02 * Math.sin(n * 0.35) * 0.15 - 0.685 + 0.006 * Math.sin(n * 0.9); // groan wobble S8 (beam already down)
+  if (n < 1195) {
+    const base = ptrack([[1065, -0.685], [1095, -0.665], [1150, -0.60], [1180, -0.585], [1194, -0.58]])(n);
+    const prog = ss(1065, 1194, n);
+    return base + 0.010 * Math.sin(n * 0.85) * prog * (1 - prog) * 4 * 0.25;
+  }
+  return -0.58;
+}
+function beamGripW(gx) {
+  beamDrop.updateMatrixWorld(true);
+  return beamDrop.localToWorld(new THREE.Vector3(gx - 0.15, -0.28, 0));
+}
+/* --- crawl pose: prone, phase root distance se --- */
+function crawlPose(fig, P, n, cw) {
+  const rt = fig === M5 ? M5_ROOT : fig === M6 ? M6_ROOT : fig === FOR ? FOR_ROOT : fig === M4 ? M4_ROOT : DIG_ROOT;
+  const zNow = rt(n).p.z, zStart = rt(cw[1]).p.z;
+  const dist = Math.abs(zNow - zStart);
+  const ph = dist / 0.55 * PI; // har 0.55m ek pura cycle
+  P.lean = 1.12; P.tilt = 0.05 * Math.sin(ph);
+  P.breath = 0.4;
+  const reach = Math.sin(ph), reach2 = Math.sin(ph + PI);
+  legTo(P, -1, -0.11, -0.24, reach > 0 ? 0.34 : -0.30);
+  legTo(P, 1, 0.11, -0.24, reach2 > 0 ? 0.34 : -0.30);
+  P.lookY = -0.5; P.turn = 0;
+  return {dist, ph};
+}
+/* --- seated (HUR S10 girna + S11 baith kar bolna) --- */
+function seatedPose(P, slump) { P.lean = 0.22 + slump * 0.25; P.breath = 0.5;
+  legTo(P, -1, -0.13, -0.26, 0.42); legTo(P, 1, 0.15, -0.24, 0.30);
+}
+/* --- kneel (FOR S11 HUR ke paas) --- */
+function kneelPose(P) {
+  P.lean = 0.18;
+  legTo(P, -1, -0.12, -0.30, 0.34); legTo(P, 1, 0.13, -0.33, -0.28);
+}
+/* --- lying (HUR plank par) --- arms chest par cross */
+function lyingPose(P) {
+  P.lean = 0; P.breath = 0.35;
+  P.qL = v4TorsoIK(-1, -0.08, 0.30, 0.19, [-0.45, -0.4, -0.1]); P.qR = v4TorsoIK(1, 0.08, 0.28, 0.20, [0.45, -0.4, -0.1]);
+  P.lL = [0.04, -0.06, 0, 0]; P.lR = [-0.03, -0.05, 0, 0];
+}
+
+/* ================= CAMERAS (17 shots, cuts beats boundaries par) ================= */
+const SHOT_CAMS = [
+  {p0: [-2.85, 2.5, -12.8], p1: [-2.6, 2.4, -13.6], l0: [0.4, 1.1, -19], l1: [0.4, 1.05, -19.5]},
+  {p0: [3.2, 2.0, -13.8], p1: [2.9, 1.9, -14.4], l0: [0, 1.4, -10.4], l1: [0, 1.35, -10.6]},
+  {p0: [0, 1.75, -10.3], p1: [0, 1.7, -10.9], l0: [0, 1.05, -15.4], l1: [0, 1.05, -15.4]},
+  {p0: [1.7, 1.75, -11.6], p1: [1.55, 1.7, -12.1], l0: [-0.6, 1.45, -14.6], l1: [-0.6, 1.45, -14.6]},
+  {p0: [2.4, 1.9, -10.8], p1: [1.6, 1.75, -12.2], l0: [0, 1.1, -15], l1: [0, 1.1, -15.2]},
+  {p0: [2.9, 1.7, -13.8], p1: [2.7, 1.65, -14.3], l0: [0.2, 1.2, -10.8], l1: [0.2, 1.2, -10.9]},
+  {p0: [-3.3, 2.1, -13.5], p1: [-3.05, 2.05, -14.1], l0: [1.0, 0.85, -14.2], l1: [1.0, 0.85, -14.5]},
+  {p0: [3.05, 2.1, -15.6], p1: [2.9, 2.05, -16.2], l0: [1.2, 2.0, -20], l1: [1.2, 2.0, -20]},
+  {p0: [3.05, 1.7, -16.6], p1: [2.85, 1.65, -17.3], l0: [1.55, 1.55, -20], l1: [1.55, 1.55, -20]},
+  {p0: [3.1, 1.8, -11.2], p1: [2.9, 1.7, -11.7], l0: [1.35, 1.0, -13.9], l1: [1.35, 0.95, -13.9]},
+  {p0: [3.0, 1.6, -10.6], p1: [2.85, 1.55, -11.2], l0: [1.2, 0.75, -13.9], l1: [1.2, 0.75, -13.9]},
+  {p0: [3.4, 1.9, -11.0], p1: [3.1, 1.85, -11.6], l0: [1.2, 0.8, -13.8], l1: [1.2, 0.8, -13.9]},
+  {p0: [2.0, 1.15, -2.2], p1: [1.85, 1.1, -2.8], l0: [0, 0.55, -8.2], l1: [0, 0.55, -8.4]},
+  {p0: [2.45, 1.9, 3.5], p1: [2.3, 1.85, 4.2], l0: [0.2, 0.85, -3.0], l1: [0.2, 0.85, -3.0]},
+  {p0: [2.5, 1.8, -2.8], p1: [2.35, 1.75, -2.2], l0: [1.0, 1.4, 1.4], l1: [1.0, 1.4, 1.4]},
+  {p0: [2.3, 2.0, 17.5], p1: [1.4, 2.15, 18.5], l0: [0, 1.5, 30], l1: [-0.2, 1.35, 32.5]},
+  {p0: [-2.5, 2.3, 20.5], p1: [-2.35, 2.2, 22], l0: [0.2, 1.7, 33], l1: [0.2, 1.7, 33.5]},
+];
+const SHOT_FOV = [58, 58, 72, 58, 58, 58, 58, 58, 58, 58, 58, 58, 58, 58, 58, 58, 62];
+function camKeys(shotIdx) {
+  const b0 = BOUNDS[shotIdx], b1 = BOUNDS[shotIdx + 1], c = SHOT_CAMS[shotIdx];
+  return [[b0, ...c.p0, ...c.l0], [b1 - 1, ...c.p1, ...c.l1]];
+}
+const CAM_TRACKS = SHOT_CAMS.map((c, i) => camKeys(i));
+function camAt(n) {
+  let si = 0; for (let i = 0; i < 17; i++) if (n >= BOUNDS[i]) si = i;
+  const tr = CAM_TRACKS[si], a = tr[0], b = tr[1];
+  let t = (n - a[0]) / Math.max(1, b[0] - a[0]);
+  const blend = 9;
+  if (si > 0 && n - BOUNDS[si] < blend) { // cut blend: pichle shot ke end se
+    const pa = CAM_TRACKS[si - 1][1];
+    const k = ss(0, 1, (n - BOUNDS[si]) / blend);
+    const px = pa[1] + (a[1] - pa[1]) * k, py = pa[2] + (a[2] - pa[2]) * k, pz = pa[3] + (a[3] - pa[3]) * k;
+    const lx = pa[4] + (a[4] - pa[4]) * k, ly = pa[5] + (a[5] - pa[5]) * k, lz = pa[6] + (a[6] - pa[6]) * k;
+    return {p: V3(px, py, pz), l: V3(lx, ly, lz)};
+  }
+  t = Math.min(1, Math.max(0, t));
+  const e = t * t * (3 - 2 * t);
+  return {p: V3(a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e, a[3] + (b[3] - a[3]) * e),
+          l: V3(a[4] + (b[4] - a[4]) * e, a[5] + (b[5] - a[5]) * e, a[6] + (b[6] - a[6]) * e)};
+}
+
+/* ================= WORLD STATE per frame ================= */
+const RUBBLE_DOOR_FROM = {p: V3(0, 0, -8.1), r: 0};
+function worldAt(n) {
+  // rubble door: breakthrough (f733) par side niche khisakta hai
+  const dk = ss(HITS_F.breakthrough, HITS_F.breakthrough + 57, n);
+  RUBBLE_DOOR.position.set(-0.62 * dk, -0.30 * dk, -8.1 + 0.1 * dk);
+  RUBBLE_DOOR.rotation.z = 0.42 * dk; RUBBLE_DOOR.rotation.x = 0.1 * dk;
+  // beam
+  beamDrop.rotation.z = beamAngleAt(n);
+  // props: carried -> placed
+  propAt(PROP_A, n, M6, 1075, 1150, V3(2.3, 0, -20), 2.3);
+  propAt(PROP_B, n, FOR, 1075, 1155, V3(2.78, 0, -20), 2.78);
+  // debris
+  if (n >= 195) for (const d of DEBRIS_A) debrisAt(d, n, 200);
+  if (n >= 1905) for (const d of DEBRIS_B) debrisAt(d, n, 1912);
+  PORTAL_RUBBLE.visible = n >= 2073;
+  // dust bursts
+  burstAt(n, HITS_F.collapse, 0, 2.2, -10.4, 8);
+  burstAt(n, HITS_F.breakthrough, 0, 0.8, -7.0, 4);
+  burstAt(n, HITS_F.main, 0, 2.0, -2.2, 8);
+  // motes drift
+  MOTES.pts.rotation.y = 0.004 * Math.sin(n * 0.01);
+  MOTES.pts.position.y = 0.05 * Math.sin(n * 0.013);
+  // lamp levels: hush (S5) + low air (S14) dim, chase full
+  let lampK = 1.0;
+  if (n >= 571 && n < 709) lampK = 0.45;
+  else if (n >= 1672 && n < 1809) lampK = 0.6;
+  for (const L of lampCones) { L.spot.intensity = L.base * lampK; L.cone.material.opacity = 0.062 * lampK; }
+  portalGlowLight.intensity = 60 + (n >= 1809 ? 260 * ss(1809, 1925, n) : 0);
+  portalSun.intensity = n >= 1925 ? 3.4 : 2.6;
+}
+const PROP_HOME = {A: {p: V3(-3.0, 0, -17.5), lean: 0.22}, B: {p: V3(-2.55, 0, -17.5), lean: -0.18}};
+function propAt(prop, n, carrier, fCarry0, fPlace, placePos, gx) {
+  const home = prop === PROP_A ? PROP_HOME.A : PROP_HOME.B;
+  if (n < fCarry0) { prop.position.copy(home.p); prop.rotation.set(0, 0.3, home.lean); prop.scale.y = 1; return; }
+  if (n < fPlace) { // carried: carrier ke side me, tilted
+    const rt = carrier === M6 ? M6_ROOT(n) : FOR_ROOT(n);
+    prop.position.set(rt.p.x + 0.38, 0.30, rt.p.z + 0.1);
+    prop.rotation.set(0.15, rt.yaw, 0.55); prop.scale.y = 1; return;
+  }
+  const k = ss(fPlace, fPlace + 25, n);
+  const from = carrier === M6 ? M6_ROOT(fPlace) : FOR_ROOT(fPlace);
+  prop.position.set(from.p.x + 0.38 + (placePos.x - (from.p.x + 0.38)) * k, 0.30 * (1 - k), from.p.z + 0.1 + (placePos.z - (from.p.z + 0.1)) * k);
+  prop.rotation.set(0.15 * (1 - k), 0.3 * (1 - k), 0.55 * (1 - k));
+  if (k >= 1) { // top beam underside ko chhooe: scale fit
+    beamDrop.updateMatrixWorld(true);
+    const under = beamDrop.localToWorld(new THREE.Vector3(gx - 0.15, -0.28, 0));
+    prop.scale.y = Math.max(0.5, Math.min(1.15, under.y / 3.1));
+  }
+}
+function burstAt(n, f0, x, y, z, count) {
+  for (let i = 0; i < DUSTS.length; i++) {
+    const s = DUSTS[i].sp;
+    if (i >= count) { if (n >= f0) { s.material.opacity = 0; s.visible = false; } continue; }
+    const age = (n - f0 - i * 2) / 30;
+    if (age < 0) continue;
+    if (age > 1.6) { s.material.opacity = 0; s.visible = false; continue; }
+    const dir = hash1(i * 7.3);
+    s.visible = true;
+    s.position.set(x + Math.sin(dir * 6.28) * age * 1.4, y - age * 0.55 + 0.3 * Math.sin(age * 5 + i), z + Math.cos(dir * 6.28) * age * 1.1);
+    const sc = 1.2 + age * 3.4; s.scale.set(sc, sc, 1);
+    s.material.opacity = 0.30 * Math.max(0, 1 - age / 1.6);
+  }
+}
+
+/* ================= FIGURE UPDATE ================= */
+function rootOf(fig, n) {
+  return fig === FOR ? FOR_ROOT(n) : fig === DIG ? DIG_ROOT(n) : fig === HUR ? HUR_ROOT(n)
+    : fig === M4 ? M4_ROOT(n) : fig === M5 ? M5_ROOT(n) : M6_ROOT(n);
+}
+function shotOf(n) { let si = 0; for (let i = 0; i < 17; i++) if (n >= BOUNDS[i]) si = i; return si; }
+
+function updateFigure(fig, n) {
+  const rt = rootOf(fig, n);
+  const cw = crawlAt(fig, n);
+  let P = v4PoseAt(fig, n);
+  /* --- HUR on plank (f1449 se): root plank se --- */
+  if (fig === HUR && n >= 1449) {
+    const pk = PLANK_TRACK(n);
+    const layK = ss(1449, 1480, n);
+    const startP = HUR_ROOT(n).p;
+    const target = new THREE.Vector3(pk.p.x, pk.p.y + 0.16, pk.p.z + 0.30);
+    fig.g.position.copy(startP.clone().lerp(target, layK));
+    fig.g.rotation.set(-PI / 2 * layK, pk.yaw * layK, 0);
+    P = v4PoseBase();
+    lyingPose(P);
+    v4ApplyPose(fig, P, n);
+    talkFace(fig, 'HUR', P, null, 0, n);
+    return;
+  }
+  fig.g.position.copy(rt.p); fig.g.rotation.set(0, rt.yaw, 0);
+  /* --- crawl --- */
+  if (cw) {
+    const info = crawlPose(fig, P, n, cw);
+    fig.g.position.y = 0;
+    v4ApplyPose(fig, P, n);
+    fig.head.rotation.x -= 0.85; // prone me sar utha kar aage dekhe
+    fig.g.updateMatrixWorld(true);
+    const fwd = Math.sin(info.ph) > 0 ? 1 : -1;
+    worldGrip(fig, fwd < 0 ? -1 : 1, fig.g.localToWorld(V3(0.26 * (fwd < 0 ? -1 : 1), 0.05, 0.58)));
+    worldGrip(fig, fwd < 0 ? 1 : -1, fig.g.localToWorld(V3(0.24 * (fwd < 0 ? 1 : -1), 0.07, 0.02)));
+    if (fig.speak) talkFace(fig, fig === FOR ? 'FOR' : fig === DIG ? 'DIG' : 'HUR', P, null, 0, n);
+    return;
+  }
+  /* --- DIG pick swing / hold --- */
+  if (fig === DIG && n >= 709 && n < 810) {
+    if (n < HITS_F.breakthrough - 1) { /* swing: pose base idle rakho, arms world IK baad me */ }
+    v4ApplyPose(fig, P, n);
+    if (n < HITS_F.breakthrough) { pickPose(n); worldGrip(DIG, -1, pickGripL); worldGrip(DIG, 1, pickGripR); }
+    else { pickHoldPose(n); worldGrip(DIG, -1, pickGripL); worldGrip(DIG, 1, pickGripR); }
+    if (fig.speak) talkFace(fig, 'DIG', P, W6, LT(6).t0, n);
+    return;
+  }
+  if (fig === DIG && n >= 810 && n < 931) {
+    // digging at face + bucket fill: swing jaari, bucket A paas ho to bend
+    v4ApplyPose(fig, P, n);
+    const bp = bucketPos(0, n);
+    if (bp.seg === 0 && bp.ph < 0.10) {
+      // fill: dono haath bucket par
+      worldGrip(DIG, -1, bp.p.clone().add(V3(-0.1, 0.34, 0))); worldGrip(DIG, 1, bp.p.clone().add(V3(0.1, 0.34, 0)));
+    } else { pickPose(n); worldGrip(DIG, -1, pickGripL); worldGrip(DIG, 1, pickGripR); }
+    return;
+  }
+  /* --- bucket line passers (S7): bucket segment me ho to haath bucket par --- */
+  if (n >= 810 && n < 931 && (fig === M4 || fig === HUR || fig === M5)) {
+    const myStop = fig === M4 ? 1 : fig === HUR ? 2 : 3;
+    let held = null;
+    for (let k = 0; k < 3; k++) { const bp = bucketPos(k, n); if (bp.seg === myStop || (bp.seg === myStop - 1 && bp.moveT > 0.45)) held = bp; }
+    v4ApplyPose(fig, P, n);
+    if (held) { const h = held.p.clone().add(V3(0, 0.34, 0)); worldGrip(fig, -1, h.clone().add(V3(-0.09, 0, 0))); worldGrip(fig, 1, h.clone().add(V3(0.09, 0, 0))); }
+    return;
+  }
+  /* --- beam lift (S9): lifters --- */
+  const lifter = LIFTERS.find(L => L.fig === fig);
+  if (lifter && n >= 1065 && n < 1195) {
+    const g = beamGripW(lifter.gx);
+    P.lean = 0.12;
+    const drop = Math.max(0.28, Math.min(0.64, g.y - 1.55)); // mound (root y 0.42) ke upar se drop
+    legTo(P, -1, -0.12, -drop, 0.10); legTo(P, 1, 0.12, -drop, -0.08);
+    v4ApplyPose(fig, P, n);
+    const flipB = Math.cos(rt.yaw) < 0 ? -1 : 1; // north-side (yaw PI) par left/right world-x ulat
+    worldGrip(fig, -1, g.clone().add(V3(-0.09 * flipB, 0, 0))); worldGrip(fig, 1, g.clone().add(V3(0.09 * flipB, 0, 0)));
+    return;
+  }
+  /* --- prop carriers (S9): haath prop par --- */
+  if (((fig === M6) || (fig === FOR)) && n >= 1068 && n < 1195) {
+    v4ApplyPose(fig, P, n);
+    const prop = fig === M6 ? PROP_A : PROP_B;
+    prop.updateMatrixWorld(true);
+    const grip = prop.localToWorld(new THREE.Vector3(0, 2.0, 0));
+    if (n < (fig === M6 ? 1150 : 1155) + 25) { worldGrip(fig, 1, grip); }
+    return;
+  }
+  /* --- HUR fall + seated (S10-S11) --- */
+  if (fig === HUR && n >= 1195 && n < 1449) {
+    const fallK = ss(1225, 1255, n);
+    if (n < 1313) { // girna: idle se seated tak
+      const P2 = v4PoseBase(); seatedPose(P2, 1);
+      const base = P;
+      P = Object.assign({}, base, {lean: base.lean * (1 - fallK) + P2.lean * fallK,
+           tilt: 0, lookY: -0.1, turn: 0.2, breath: 0.6, gazeX: 0, gazeY: 0});
+      if (fallK >= 1) seatedPose(P, 1);
+      v4ApplyPose(fig, P, n);
+      return;
+    }
+    seatedPose(P, 0.8);
+    v4ApplyPose(fig, P, n);
+    fig.g.updateMatrixWorld(true);
+    worldGrip(fig, -1, fig.g.localToWorld(V3(-0.36, 0.05, 0.10)));
+    worldGrip(fig, 1, fig.g.localToWorld(V3(0.16, 0.34, 0.36)));
+    talkFace(fig, 'HUR', P, W11, LT(11).t0, n);
+    return;
+  }
+  /* --- FOR kneel (S11) --- */
+  if (fig === FOR && n >= 1313 && n < 1449) { kneelPose(P); v4ApplyPose(fig, P, n);
+    HUR.g.updateMatrixWorld(true);
+    worldGrip(fig, 1, HUR.g.localToWorld(V3(-0.05, 0.60, 0.05)));
+    return; }
+  /* --- plank carriers (S12 lift + S13 push/pull + S14 carry + S16 carry) --- */
+  const carryWindow = (n >= 1480 && n < 1555) || (n >= 1755 && n < 1820) || (n >= 1918 && n < 2063);
+  if (carryWindow && (fig === DIG || fig === M4 || fig === M5 || fig === M6)) {
+    const isCarrier =
+      (n < 1555 && (fig === DIG || fig === M4)) ||
+      (n >= 1755 && n < 1820 && (fig === M5 || fig === M6)) ||
+      (n >= 1918 && (fig === M4 || fig === M6));
+    v4ApplyPose(fig, P, n);
+    if (isCarrier) {
+      PLANK.updateMatrixWorld(true);
+      const endZ = (n < 1555) ? (fig === DIG ? 1.32 : -1.32) : (n < 1830) ? (fig === M5 ? 1.32 : -1.32) : (fig === M6 ? 1.32 : -1.32);
+      const gL = PLANK.localToWorld(new THREE.Vector3(-0.30, 0.10, endZ));
+      const gR = PLANK.localToWorld(new THREE.Vector3(0.30, 0.10, endZ));
+      worldGrip(fig, -1, gL); worldGrip(fig, 1, gR);
+    }
+    if (fig.speak) talkFace(fig, '', P, null, 0, n);
+    return;
+  }
+  /* --- M4 push at passage mouth (S13) / M5 pull (S13) --- */
+  if (fig === M4 && n >= 1555 && n < 1690) {
+    P.drop = 0.42; P.lean = 0.35;
+    legTo(P, -1, -0.12, -0.40, 0.05); legTo(P, 1, 0.12, -0.40, -0.15);
+    v4ApplyPose(fig, P, n);
+    PLANK.updateMatrixWorld(true);
+    worldGrip(fig, -1, PLANK.localToWorld(new THREE.Vector3(-0.30, 0.10, -1.32)));
+    worldGrip(fig, 1, PLANK.localToWorld(new THREE.Vector3(0.30, 0.10, -1.32)));
+    return;
+  }
+  if (fig === M5 && n >= 1690 && n < 1755) {
+    v4ApplyPose(fig, P, n); // gallery mouth par khada, plank ke head-end pole par haath
+    PLANK.updateMatrixWorld(true);
+    worldGrip(fig, -1, PLANK.localToWorld(new THREE.Vector3(-0.30, 0.10, 1.32)));
+    worldGrip(fig, 1, PLANK.localToWorld(new THREE.Vector3(0.30, 0.10, 1.32)));
+    return;
+  }
+  /* --- FOR count gestures (S3): sar har number par us miner ki taraf --- */
+  if (fig === FOR && n >= 278 && n < 437) {
+    const idx = Math.min(5, Math.floor((n - 281) / 26));
+    const targets = [-1.17, -0.39, 0.39, 1.17, 1.95, -1.95];
+    P.turn = (targets[idx] - (-1.95)) * 0.14;
+    P.qR = v4TorsoIK(1, 0.34, 0.42, 0.42, [0.55, -0.3, -0.2]); P.hR = 'point';
+    v4ApplyPose(fig, P, n);
+    return;
+  }
+  /* --- hush (S5): saans roki hui --- */
+  if (n >= 571 && n < 709) P.breath = 0.25;
+  /* --- low air (S14): dheemi saans --- */
+  if (n >= 1672 && n < 1809 && fig !== HUR) P.breath = 0.55;
+  v4ApplyPose(fig, P, n);
+  if (fig.speak) {
+    const key = fig === FOR ? 'FOR' : fig === DIG ? 'DIG' : 'HUR';
+    const words = fig === FOR ? (n >= 1809 ? W15 : W4) : fig === DIG ? W6 : W11;
+    const t0 = fig === FOR ? (n >= 1809 ? LT(15).t0 : LT(4).t0) : fig === DIG ? LT(6).t0 : LT(11).t0;
+    talkFace(fig, key, P, words, t0, n);
+  }
+}
+/* buckets update */
+function updateBuckets(n) {
+  for (let k = 0; k < 3; k++) {
+    const b = BUCKETS[k];
+    if (n < 810 || n >= 931) { b.visible = false; continue; }
+    b.visible = true;
+    const bp = bucketPos(k, n);
+    b.position.copy(bp.p);
+    b.rotation.z = bp.tilt || 0;
+    const fill = b.getObjectByName('fill');
+    if (fill) fill.visible = bp.seg < 4;
+  }
+  if (n < 709 || n >= 931) PICK.visible = (n >= 709 && n < 931);
+  PICK.visible = n >= 709 && n < 931;
+}
+
+/* ================= TICK ================= */
+function tick(n) {
+  worldAt(n);
+  const pk = PLANK_TRACK(n);
+  PLANK.position.set(pk.p.x, pk.p.y, pk.p.z); PLANK.rotation.set(0, pk.yaw, 0);
+  for (const f of CAST) updateFigure(f, n);
+  updateBuckets(n);
+  const c = camAt(n);
+  const fov = SHOT_FOV[shotOf(n)];
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  const nz = 0.008;
+  camera.position.set(c.p.x + nz * Math.sin(n * 0.9), c.p.y + nz * Math.sin(n * 1.13 + 2), c.p.z);
+  camera.lookAt(c.l.x, c.l.y, c.l.z);
+  if (AUDIT_ONLY && n % 37 !== 0) scene.updateMatrixWorld(true);
+  else renderer.render(scene, camera);
+}
+window.__renderFrame = n => { tick(n); };
+window.__READY = false;
+(async () => {
+  try {
+    for (let i = 0; i < 3; i++) tick(i);
+    console.log('SCENE_OK miners world ready');
+    console.log('FILM_OK miners film layer ready, frames=' + TOTAL_FRAMES);
+    window.__READY = true;
+  } catch (e) { console.error('FILM_FAIL ' + (e && e.stack || e)); }
+})();
+
+/* ================= PHYSICS AUDIT (sliced) ================= */
+if (AUDIT_ONLY) (async () => { try {
+  const A = {minSole: 9, glideMax: 0, pickTip: 0, pickGrip: 0, bucketGrip: 0, beamGrip: 0, propGap: 9,
+    crawlHeadMax: 0, crawlHandMin: 9, plankGrip: 0, hurBed: 0, debrisClear: 9, pairMin: 9, plugClip: 0, dup: 0, sat: []};
+  const seen = new Map();
+  const soleW = fig => { let m = 9; for (const lg of [fig.legL, fig.legR]) { lg.ank.getWorldPosition(_tw); m = Math.min(m, _tw.y - 0.075); } return m; };
+  const wristW = (fig, sd) => { const w = new THREE.Vector3(); (sd < 0 ? fig.armL : fig.armR).wr.getWorldPosition(w); return w; };
+  const GLIDE = [ // [fig, f0, f1, pace, amp]
+    [DIG, 150, 215, 1.45, 0.8], [M4, 160, 186, 1.45, 0.8], [M5, 165, 190, 1.45, 0.8],
+    [M6, 1068, 1160, 1.9, 1.1], [FOR, 1067, 1160, 1.9, 1.1],
+    [FOR, 1962, 2042, 3.0, 1.2], [DIG, 1965, 2051, 3.0, 1.2], [M5, 1960, 2045, 3.0, 1.2],
+    [M4, 1975, 2063, 2.9, 1.2], [M6, 1975, 2063, 2.9, 1.2]];
+  for (let n = AUD_FROM; n < AUD_TO; n++) {
+    tick(n);
+    const inSole = !(crawlAt(FOR, n) || crawlAt(DIG, n) || crawlAt(M4, n) || crawlAt(M5, n) || crawlAt(M6, n));
+    for (const f of CAST) {
+      if (f === HUR && n >= 1195) continue;              // seated/lying: sole n/a
+      if (crawlAt(f, n)) continue;
+      if ((f === FOR || f === M6) && n >= 1065 && n < 1195) { /* carriers: sole check rakho */ }
+      if (LIFTERS.some(L => L.fig === f) && n >= 1065 && n < 1195) continue; // lift crouch: drop custom
+      A.minSole = Math.min(A.minSole, soleW(f));
+    }
+    for (const [f, f0, f1, pace, amp] of GLIDE) {
+      if (n < f0 || n > f1) continue;
+      const sp = v5RootSpeed(pace, amp), a = rootOf(f, Math.max(f0, n - 1)).p, b = rootOf(f, n).p;
+      const d = Math.hypot(b.x - a.x, b.z - a.z) * 30;
+      if (n > f0) A.glideMax = Math.max(A.glideMax, Math.abs(d - sp) / sp);
+    }
+    // pick: strike frames (alpha near 0.95) me tip ka face-plane distance
+    if (n >= 709 && n < HITS_F.breakthrough) {
+      const al = pickAlphaAt(n);
+      A.pickGrip = Math.max(A.pickGrip, wristW(DIG, -1).distanceTo(pickGripL), wristW(DIG, 1).distanceTo(pickGripR));
+      if (al > 0.90) A.pickTip = Math.max(A.pickTip, Math.abs(pickTipW.z - FACE_Z));
+    }
+    if (n >= 810 && n < 931) {
+      for (let k = 0; k < 3; k++) {
+        const bp = bucketPos(k, n);
+        const owners = [DIG, M4, HUR, M5, M6];
+        const owner = owners[bp.seg];
+        if (owner && bp.seg >= 1 && bp.seg <= 3 && bp.moveT === 0) {
+          const h = bp.p.clone().add(V3(0, 0.34, 0));
+          A.bucketGrip = Math.max(A.bucketGrip, Math.min(wristW(owner, -1).distanceTo(h), wristW(owner, 1).distanceTo(h)));
+        }
+      }
+      const bp0 = bucketPos(0, n);
+      if (!(bp0.seg === 0 && bp0.ph < 0.10)) A.pickGrip = Math.max(A.pickGrip, wristW(DIG, -1).distanceTo(pickGripL), wristW(DIG, 1).distanceTo(pickGripR));
+    }
+    if (n >= 1065 && n < 1195) {
+      for (const L of LIFTERS) {
+        const g = beamGripW(L.gx);
+        const flipB = Math.cos(L.fig.g.rotation.y) < 0 ? -1 : 1;
+        for (const sd of [-1, 1]) {
+          const d = wristW(L.fig, sd).distanceTo(g.clone().add(V3(0.09 * sd * flipB, 0, 0)));
+          if (d > A.beamGrip) { A.beamGrip = d; A.beamWorst = [n, L.gx, sd]; }
+        }
+      }
+      if (n >= 1180) {
+        for (const [prop, gx] of [[PROP_A, 2.3], [PROP_B, 2.78]]) {
+          prop.updateMatrixWorld(true); beamDrop.updateMatrixWorld(true);
+          const top = prop.localToWorld(new THREE.Vector3(0, 3.1, 0));
+          const under = beamDrop.localToWorld(new THREE.Vector3(gx - 0.15, -0.28, 0));
+          A.propGap = Math.min(A.propGap, Math.abs(top.y - under.y));
+        }
+      }
+    }
+    for (const c of CRAWLS) {
+      if (n < c[1] || n > c[2]) continue;
+      const f = c[0]; f.head.getWorldPosition(_tw);
+      A.crawlHeadMax = Math.max(A.crawlHeadMax, _tw.y);
+      A.crawlHandMin = Math.min(A.crawlHandMin, wristW(f, -1).y, wristW(f, 1).y);
+      const rt = rootOf(f, n).p;
+      if (rt.z > -10.2 && rt.z < -5.8 && Math.abs(rt.x) >= 0.8) A.plugClip++;
+    }
+    if ((n >= 1480 && n < 1555) || (n >= 1755 && n < 1820) || (n >= 1918 && n < 2063)) {
+      PLANK.updateMatrixWorld(true);
+      const carriers = n < 1555 ? [DIG, M4] : n < 1830 ? [M5, M6] : [M4, M6];
+      for (const f of carriers) {
+        const ez = n < 1555 ? (f === DIG ? 1.32 : -1.32) : n < 1830 ? (f === M5 ? 1.32 : -1.32) : (f === M6 ? 1.32 : -1.32);
+        for (const sd of [-1, 1]) {
+          const d = wristW(f, sd).distanceTo(PLANK.localToWorld(new THREE.Vector3(0.30 * sd, 0.10, ez)));
+          if (d > A.plankGrip) { A.plankGrip = d; A.plankWorst = [n, f === DIG ? 'DIG' : f === M4 ? 'M4' : f === M5 ? 'M5' : 'M6', sd]; }
+        }
+      }
+      if (n >= 1480) {
+        HUR.pelvis.getWorldPosition(_tw);
+        const pk = PLANK_TRACK(n);
+        A.hurBed = Math.max(A.hurBed, Math.abs(_tw.y - (pk.p.y + 0.16)));
+      }
+    }
+    if (n >= 1912 && n < 1990) {
+      for (const d of DEBRIS_B) for (const f of CAST) {
+        const rt = rootOf(f, n).p;
+        A.debrisClear = Math.min(A.debrisClear, Math.hypot(d.m.position.x - rt.x, d.m.position.z - rt.z));
+      }
+    }
+    { // pairMin (standing figures, crawl/plank clusters excluded)
+      const pts = [];
+      for (const f of CAST) { if (crawlAt(f, n)) continue; if (f === HUR && n >= 1195) continue; pts.push(rootOf(f, n).p); }
+      for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+        const d = Math.hypot(pts[i].x - pts[j].x, pts[i].z - pts[j].z);
+        if (d < A.pairMin) { A.pairMin = d; A.pairWorst = [n, i, j]; }
+      }
+    }
+    if (n % 37 === 0) { // duplicate-pose hash (GL-free: root + pelvis + joint signature)
+      let sig = '';
+      for (const f of CAST) { const p = f.g.position; sig += p.x.toFixed(2) + ',' + p.y.toFixed(2) + ',' + p.z.toFixed(2) + ',' + f.pelvis.position.y.toFixed(3) + ',' + f.armL.sh.rotation.x.toFixed(2) + ';'; }
+      sig += beamDrop.rotation.z.toFixed(3);
+      let h = 0; for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) >>> 0;
+      if (seen.has(h) && seen.get(h) !== n - 37) A.dup++;
+      seen.set(h, n);
+    }
+    if (n % 20 === 0) { window.__frameNow = n; await new Promise(r => setTimeout(r, 0)); }
+  }
+  const ok = A.minSole >= -0.012 && A.glideMax <= 0.10 && A.pickTip <= 0.18 && A.pickGrip <= 0.10 &&
+    A.bucketGrip <= 0.18 && A.beamGrip <= 0.12 && (A.propGap === 9 || A.propGap <= 0.20) &&
+    A.crawlHeadMax <= 1.18 && (A.crawlHandMin === 9 || A.crawlHandMin <= 0.14) && A.plankGrip <= 0.12 && A.hurBed <= 0.14 &&
+    A.debrisClear >= 0.9 && A.pairMin >= 0.30 && A.plugClip === 0 && A.dup === 0;
+  console.log('AUDIT_JSON ' + JSON.stringify(A));
+  console.log(ok ? 'PHYSICS_OK' : 'PHYSICS_FAIL');
+  window.__AUDIT = A; window.__AUDIT_OK = ok;
+  } catch (e) { console.error('AUDIT_ERR ' + (e && e.stack || e)); window.__AUDIT_OK = false; window.__AUDIT_ERR = String(e && e.stack || e); }
+})();
+</script>
+</body>
+</html>
