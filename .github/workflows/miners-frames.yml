@@ -1,0 +1,53 @@
+# 6 Miners vs 1 Collapsing Tunnel — frames render (Mirror Action Kit, github route)
+# FULL FILM MODE: 8 chunks — frames 0..2201 (2201 frames total).
+# Project path in repo: projects/miners-tunnel/
+# video.html is the FILM page (2201 frames, FILM_OK line in chunk-0 log).
+# frames.mjs needs Node >= 21 (global WebSocket) — 22 pinned.
+name: miners-frames
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'projects/miners-tunnel/**'
+
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { start: 0, end: 276 }
+          - { start: 276, end: 551 }
+          - { start: 551, end: 826 }
+          - { start: 826, end: 1101 }
+          - { start: 1101, end: 1376 }
+          - { start: 1376, end: 1651 }
+          - { start: 1651, end: 1926 }
+          - { start: 1926, end: 2201 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install chrome-headless-shell
+        working-directory: projects/miners-tunnel
+        run: |
+          npm init -y >/dev/null 2>&1 || true
+          npm i @puppeteer/browsers >/dev/null 2>&1
+          npx @puppeteer/browsers install chrome-headless-shell@stable --path $HOME/browsers
+      - name: Render frames ${{ matrix.start }}-${{ matrix.end }}
+        working-directory: projects/miners-tunnel
+        env:
+          CHROME_PATH: ${{ github.workspace }}/../browsers/chrome-headless-shell/linux-*/chrome-headless-shell-linux64/chrome-headless-shell
+        run: |
+          export CHROME_PATH=$(ls -d $HOME/browsers/chrome-headless-shell/linux-*/chrome-headless-shell-linux64/chrome-headless-shell | head -1)
+          echo "CHROME_PATH=$CHROME_PATH"
+          node frames.mjs ${{ matrix.start }} ${{ matrix.end }} frames_out
+          ls frames_out | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.start }}-${{ matrix.end }}
+          path: projects/miners-tunnel/frames_out/*.png
+          if-no-files-found: error
