@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Spike Demo — Preview Player</title>
+<style>
+  html,body{margin:0;padding:0;background:#111;height:100%;overflow:hidden;
+    font-family:Arial,Helvetica,sans-serif;-webkit-user-select:none;user-select:none}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#111}
+  #frameBox{width:720px;height:1280px;transform-origin:center center;flex:none;background:#000}
+  #frameBox iframe{width:720px;height:1280px;border:0;display:block}
+  #bar{position:fixed;left:0;right:0;bottom:0;background:rgba(18,18,20,.96);
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));box-sizing:border-box;z-index:10}
+  #row1{display:flex;align-items:center;gap:10px}
+  #playBtn{width:64px;height:56px;flex:none;border:0;border-radius:12px;background:#f2b705;
+    color:#141414;font-size:26px;line-height:1;cursor:pointer}
+  #playBtn:active{background:#d9a404}
+  #sliderWrap{flex:1;display:flex;flex-direction:column;gap:2px}
+  #timeLabel{color:#fff;font-size:15px;font-weight:bold;text-align:center;min-height:19px}
+  #slider{width:100%;height:40px;margin:0;accent-color:#f2b705;cursor:pointer;touch-action:pan-y}
+  #row2{display:flex;align-items:center;gap:8px;margin-top:6px}
+  .spd{flex:1;height:48px;border:2px solid #555;border-radius:10px;background:#222;color:#ddd;
+    font-size:17px;font-weight:bold;cursor:pointer}
+  .spd.on{background:#f2b705;border-color:#f2b705;color:#141414}
+  #status{color:#9ad29a;font-size:13px;text-align:center;min-height:16px;margin-top:4px}
+  #status.err{color:#ff8080}
+</style></head><body>
+<div id="stage"><div id="frameBox"><iframe id="fr" src="./index.html" title="scene"></iframe></div></div>
+<div id="bar">
+  <div id="row1">
+    <button id="playBtn" aria-label="Play or pause">▶</button>
+    <div id="sliderWrap">
+      <div id="timeLabel">loading…</div>
+      <input id="slider" type="range" min="0" max="299" step="1" value="0">
+    </div>
+  </div>
+  <div id="row2">
+    <button class="spd" data-s="0.5">0.5×</button>
+    <button class="spd on" data-s="1">1×</button>
+    <button class="spd" data-s="2">2×</button>
+  </div>
+  <div id="status">scene load ho raha hai…</div>
+</div>
+<script>
+(function(){
+  var FPS = 30, DUR = 10.0, LAST = Math.round(DUR*FPS) - 1; // 299
+  var fr = document.getElementById('fr');
+  var playBtn = document.getElementById('playBtn');
+  var slider = document.getElementById('slider');
+  var timeLabel = document.getElementById('timeLabel');
+  var status = document.getElementById('status');
+  var frameBox = document.getElementById('frameBox');
+  var bar = document.getElementById('bar');
+
+  var ready = false, playing = false, speed = 1;
+  var cur = 0;            // current time in seconds (float)
+  var shownFrame = -1;    // last frame actually rendered
+  var scrubbing = false;
+
+  function fit(){
+    var bw = window.innerWidth;
+    var bh = window.innerHeight - bar.offsetHeight;
+    var s = Math.min(bw/720, bh/1280);
+    frameBox.style.transform = 'scale(' + s + ')';
+  }
+  window.addEventListener('resize', fit);
+
+  function render(f){
+    if(f === shownFrame) return;
+    shownFrame = f;
+    try { fr.contentWindow.renderFrame(f); } catch(e){ /* not ready yet */ }
+    var t = f / FPS;
+    timeLabel.textContent = t.toFixed(1) + 's / ' + DUR.toFixed(1) + 's  ·  frame ' + f + ' / ' + LAST;
+    if(!scrubbing) slider.value = f;
+  }
+
+  // wait until the scene signals window.ready
+  var waitTimer = setInterval(function(){
+    var w = fr.contentWindow;
+    if(!w) return;
+    if(w.err){ status.textContent = 'Scene error: ' + w.err; status.className = 'err'; clearInterval(waitTimer); return; }
+    if(w.ready && typeof w.renderFrame === 'function'){
+      clearInterval(waitTimer);
+      ready = true;
+      status.textContent = 'ready — play dabao ya slider ghumao';
+      render(0);
+      fit();
+    }
+  }, 150);
+
+  var lastTs = null;
+  function loop(ts){
+    requestAnimationFrame(loop);
+    if(lastTs === null){ lastTs = ts; return; }
+    var dt = (ts - lastTs) / 1000; lastTs = ts;
+    if(!ready || !playing || scrubbing) return;
+    cur += dt * speed;
+    if(cur >= DUR){ cur = DUR - 1/FPS; setPlaying(false); }
+    render(Math.floor(cur * FPS));
+  }
+  requestAnimationFrame(loop);
+
+  function setPlaying(p){
+    playing = p;
+    playBtn.textContent = p ? '❚❚' : '▶';
+  }
+  playBtn.addEventListener('click', function(){
+    if(!ready) return;
+    if(!playing && cur >= DUR - 1/FPS) cur = 0; // replay from start at end
+    setPlaying(!playing);
+  });
+
+  slider.addEventListener('input', function(){
+    if(!ready) return;
+    scrubbing = true;
+    cur = (+slider.value) / FPS;
+    render(+slider.value);
+  });
+  slider.addEventListener('change', function(){ scrubbing = false; });
+
+  var spds = document.querySelectorAll('.spd');
+  for(var i=0;i<spds.length;i++){
+    spds[i].addEventListener('click', function(){
+      speed = parseFloat(this.getAttribute('data-s'));
+      for(var j=0;j<spds.length;j++) spds[j].classList.remove('on');
+      this.classList.add('on');
+    });
+  }
+  fit();
+})();
+</script>
+</body></html>
