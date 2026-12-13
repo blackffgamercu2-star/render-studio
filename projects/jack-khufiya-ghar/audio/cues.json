@@ -1,0 +1,115 @@
+{
+ "fps": 24,
+ "total_duration_s": 51.003,
+ "cues": [
+  {
+   "t": 0.0,
+   "cue": "music drone root 110.0Hz"
+  },
+  {
+   "t": 0,
+   "cue": "river ambience"
+  },
+  {
+   "t": 0.15,
+   "cue": "bush rustle, Jack hides (line 1)"
+  },
+  {
+   "t": 5.4,
+   "cue": "dig room (line 2)"
+  },
+  {
+   "t": 9.65,
+   "cue": "empty bucket hollow tap (line 3)"
+  },
+  {
+   "t": 11.5,
+   "cue": "music drone root 87.3Hz"
+  },
+  {
+   "t": 12.05,
+   "cue": "dig tunnel (line 4)"
+  },
+  {
+   "t": 16.85,
+   "cue": "bucket fill splash (line 5)"
+  },
+  {
+   "t": 19.0,
+   "cue": "music drone root 98.0Hz"
+  },
+  {
+   "t": 20.59,
+   "cue": "enemy at river mouth rustle (line 6)"
+  },
+  {
+   "t": 20.64,
+   "cue": "danger sting (line 6)"
+  },
+  {
+   "t": 25.54,
+   "cue": "dig trap start (line 7)"
+  },
+  {
+   "t": 26.8,
+   "cue": "music drone root 110.0Hz"
+  },
+  {
+   "t": 27.36,
+   "cue": "dig pit (line 8)"
+  },
+  {
+   "t": 28.81,
+   "cue": "spike plant metal taps (line 8)"
+  },
+  {
+   "t": 30.88,
+   "cue": "leaves cover pats (line 9)"
+  },
+  {
+   "t": 34.8,
+   "cue": "music drone root 82.4Hz"
+  },
+  {
+   "t": 35.08,
+   "cue": "enemy tunnel steps (line 10)"
+  },
+  {
+   "t": 38.02,
+   "cue": "LEAVES COLLAPSE ~38.0 (line 10 end)"
+  },
+  {
+   "t": 39.88,
+   "cue": "FALL IMPACT pit floor (line 11)"
+  },
+  {
+   "t": 39.92,
+   "cue": "dust burst (line 11)"
+  },
+  {
+   "t": 39.95,
+   "cue": "spike metallic ting (line 11)"
+  },
+  {
+   "t": 40.6,
+   "cue": "writhe thud (line 11)"
+  },
+  {
+   "t": 42.59,
+   "cue": "warm resolve chord (line 12)"
+  },
+  {
+   "t": 42.6,
+   "cue": "music drone root 130.8Hz"
+  },
+  {
+   "t": 46.4,
+   "cue": "music drone root 110.0Hz"
+  },
+  {
+   "t": 49.7,
+   "cue": "hook sting (line 13 end)"
+  }
+ ],
+ "mix_note": "voice front; music ~-16dB under voice; sfx peaks under voice; final loudnorm I=-14 TP=-1.5"
+}
