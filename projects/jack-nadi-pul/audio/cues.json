@@ -1,0 +1,346 @@
+[
+ {
+  "t": 0,
+  "cue": "river ambience bed"
+ },
+ {
+  "t": 2.612,
+  "cue": "jumpcut whoosh L1"
+ },
+ {
+  "t": 7.761,
+  "cue": "jumpcut whoosh L2"
+ },
+ {
+  "t": 5.224,
+  "cue": "cut whoosh L2"
+ },
+ {
+  "t": 11.98,
+  "cue": "jumpcut whoosh L3"
+ },
+ {
+  "t": 13.662,
+  "cue": "jumpcut whoosh L3"
+ },
+ {
+  "t": 10.298,
+  "cue": "cut whoosh L3"
+ },
+ {
+  "t": 16.345,
+  "cue": "jumpcut whoosh L4"
+ },
+ {
+  "t": 17.346,
+  "cue": "jumpcut whoosh L4"
+ },
+ {
+  "t": 15.344,
+  "cue": "cut whoosh L4"
+ },
+ {
+  "t": 19.353,
+  "cue": "jumpcut whoosh L5"
+ },
+ {
+  "t": 20.36,
+  "cue": "jumpcut whoosh L5"
+ },
+ {
+  "t": 18.347,
+  "cue": "cut whoosh L5"
+ },
+ {
+  "t": 23.087,
+  "cue": "jumpcut whoosh L6"
+ },
+ {
+  "t": 24.808,
+  "cue": "jumpcut whoosh L6"
+ },
+ {
+  "t": 21.366,
+  "cue": "cut whoosh L6"
+ },
+ {
+  "t": 27.801,
+  "cue": "jumpcut whoosh L7"
+ },
+ {
+  "t": 29.073,
+  "cue": "jumpcut whoosh L7"
+ },
+ {
+  "t": 26.529,
+  "cue": "cut whoosh L7"
+ },
+ {
+  "t": 32.642,
+  "cue": "jumpcut whoosh L8"
+ },
+ {
+  "t": 30.345,
+  "cue": "cut whoosh L8"
+ },
+ {
+  "t": 36.522,
+  "cue": "jumpcut whoosh L9"
+ },
+ {
+  "t": 34.94,
+  "cue": "cut whoosh L9"
+ },
+ {
+  "t": 40.028,
+  "cue": "jumpcut whoosh L10"
+ },
+ {
+  "t": 41.95,
+  "cue": "jumpcut whoosh L10"
+ },
+ {
+  "t": 38.105,
+  "cue": "cut whoosh L10"
+ },
+ {
+  "t": 46.468,
+  "cue": "jumpcut whoosh L11"
+ },
+ {
+  "t": 43.873,
+  "cue": "cut whoosh L11"
+ },
+ {
+  "t": 50.23,
+  "cue": "jumpcut whoosh L12"
+ },
+ {
+  "t": 49.063,
+  "cue": "cut whoosh L12"
+ },
+ {
+  "t": 53.797,
+  "cue": "jumpcut whoosh L13"
+ },
+ {
+  "t": 51.396,
+  "cue": "cut whoosh L13"
+ },
+ {
+  "t": 57.933,
+  "cue": "jumpcut whoosh L14"
+ },
+ {
+  "t": 56.197,
+  "cue": "cut whoosh L14"
+ },
+ {
+  "t": 61.231,
+  "cue": "jumpcut whoosh L15"
+ },
+ {
+  "t": 62.793,
+  "cue": "jumpcut whoosh L15"
+ },
+ {
+  "t": 59.669,
+  "cue": "cut whoosh L15"
+ },
+ {
+  "t": 65.972,
+  "cue": "jumpcut whoosh L16"
+ },
+ {
+  "t": 67.59,
+  "cue": "jumpcut whoosh L16"
+ },
+ {
+  "t": 64.355,
+  "cue": "cut whoosh L16"
+ },
+ {
+  "t": 2.873,
+  "cue": "croc splash"
+ },
+ {
+  "t": 3.134,
+  "cue": "croc growl low"
+ },
+ {
+  "t": 8.015,
+  "cue": "croc splash 2"
+ },
+ {
+  "t": 11.055,
+  "cue": "rope tie creak"
+ },
+ {
+  "t": 12.569,
+  "cue": "rope tie creak"
+ },
+ {
+  "t": 14.082,
+  "cue": "rope tie creak"
+ },
+ {
+  "t": 13.073,
+  "cue": "rope throw whoosh"
+ },
+ {
+  "t": 15.704,
+  "cue": "axe chop 1"
+ },
+ {
+  "t": 16.245,
+  "cue": "axe chop 2"
+ },
+ {
+  "t": 16.785,
+  "cue": "axe chop 3"
+ },
+ {
+  "t": 17.266,
+  "cue": "axe chop 4"
+ },
+ {
+  "t": 17.806,
+  "cue": "tree creak fall"
+ },
+ {
+  "t": 18.227,
+  "cue": "tree thud"
+ },
+ {
+  "t": 18.951,
+  "cue": "log drag scrape"
+ },
+ {
+  "t": 20.007,
+  "cue": "log drag scrape"
+ },
+ {
+  "t": 20.913,
+  "cue": "log drag scrape"
+ },
+ {
+  "t": 22.915,
+  "cue": "long log thunk"
+ },
+ {
+  "t": 24.98,
+  "cue": "long log thunk"
+ },
+ {
+  "t": 24.206,
+  "cue": "log tip splash"
+ },
+ {
+  "t": 27.483,
+  "cue": "plank place thunk"
+ },
+ {
+  "t": 28.628,
+  "cue": "plank place thunk"
+ },
+ {
+  "t": 29.773,
+  "cue": "plank place thunk"
+ },
+ {
+  "t": 31.494,
+  "cue": "knot rope creak"
+ },
+ {
+  "t": 33.561,
+  "cue": "knot rope creak"
+ },
+ {
+  "t": 36.206,
+  "cue": "handrail tension creak"
+ },
+ {
+  "t": 40.124,
+  "cue": "stone on bridge"
+ },
+ {
+  "t": 40.989,
+  "cue": "bridge dip creak"
+ },
+ {
+  "t": 42.143,
+  "cue": "bridge dip creak"
+ },
+ {
+  "t": 43.181,
+  "cue": "bridge dip creak"
+ },
+ {
+  "t": 45.43,
+  "cue": "bridge flex creak"
+ },
+ {
+  "t": 47.246,
+  "cue": "bridge flex creak"
+ },
+ {
+  "t": 50.113,
+  "cue": "plank crack creak"
+ },
+ {
+  "t": 50.23,
+  "cue": "plank crack snap"
+ },
+ {
+  "t": 52.356,
+  "cue": "croc lunge splash"
+ },
+ {
+  "t": 52.836,
+  "cue": "croc jaw growl"
+ },
+ {
+  "t": 54.373,
+  "cue": "jaw snap"
+ },
+ {
+  "t": 57.065,
+  "cue": "last steps creak"
+ },
+ {
+  "t": 58.107,
+  "cue": "last steps creak"
+ },
+ {
+  "t": 59.252,
+  "cue": "far bank landing"
+ },
+ {
+  "t": 60.231,
+  "cue": "axe cut rope"
+ },
+ {
+  "t": 60.887,
+  "cue": "axe cut rope"
+ },
+ {
+  "t": 61.356,
+  "cue": "rope snap"
+ },
+ {
+  "t": 62.246,
+  "cue": "bridge falls splash"
+ },
+ {
+  "t": 63.418,
+  "cue": "logs float splash"
+ },
+ {
+  "t": 66.781,
+  "cue": "footprint reveal low thud"
+ },
+ {
+  "t": 68.237,
+  "cue": "hook sting"
+ }
+]
