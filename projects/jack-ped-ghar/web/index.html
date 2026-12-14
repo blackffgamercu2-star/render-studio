@@ -106,13 +106,13 @@ const leafTex=canvasTex(256,256,(g,w,h)=>{g.clearRect(0,0,w,h);
       g.beginPath();g.moveTo(0,v*s/9);g.lineTo(Math.sign(v)*0+v*s*0.028,v*s/9-s*0.09);g.stroke();
       g.beginPath();g.moveTo(0,v*s/9);g.lineTo(-v*s*0.028,v*s/9-s*0.09);g.stroke();}
     g.restore();}});
-const thatchTex=canvasTex(512,512,(g,w,h)=>{g.fillStyle='#4d5c2a';g.fillRect(0,0,w,h);
+const thatchTex=canvasTex(512,512,(g,w,h)=>{g.fillStyle='#5c4c26';g.fillRect(0,0,w,h);
   for(let i=0;i<2400;i++){const x=rnd()*w,y=rnd()*h,l=22+rnd()*46,a=Math.PI/2+(rnd()-.5)*.7;
-    g.strokeStyle=`hsl(${72+rnd()*42},${38+rnd()*30}%,${17+rnd()*24}%)`;
+    g.strokeStyle=`hsl(${36+rnd()*30},${36+rnd()*30}%,${18+rnd()*24}%)`;
     g.lineWidth=2+rnd()*3.4;g.beginPath();g.moveTo(x,y);
     g.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l);g.stroke();}
   for(let i=0;i<700;i++){const x=rnd()*w,y=rnd()*h;
-    g.fillStyle=`hsl(${78+rnd()*46},${34+rnd()*32}%,${16+rnd()*26}%)`;
+    g.fillStyle=`hsl(${40+rnd()*34},${32+rnd()*30}%,${17+rnd()*25}%)`;
     g.beginPath();g.ellipse(x,y,7+rnd()*15,3+rnd()*6,rnd()*3.14,0,6.28);g.fill();}
   },3,2);
 const leopardTex=canvasTex(512,512,(g,w,h)=>{g.fillStyle='#c98f3a';g.fillRect(0,0,w,h);
@@ -211,7 +211,7 @@ const M={
   ground:new THREE.MeshStandardMaterial({map:dirtTex,bumpMap:dirtTex,bumpScale:.5,roughness:1}),
   grassGnd:new THREE.MeshStandardMaterial({map:grassDiff,normalMap:grassNor,
     roughness:1,color:0x8fae72}),
-  rock:new THREE.MeshStandardMaterial({map:rockTex,roughness:.95,flatShading:true}),
+  rock:new THREE.MeshStandardMaterial({map:rockTex,color:0x9a948a,roughness:1,envMapIntensity:.15}),
   leopard:new THREE.MeshStandardMaterial({map:leopardTex,roughness:.86,
     bumpMap:leopardTex,bumpScale:.25}),
   leopardBelly:new THREE.MeshStandardMaterial({color:0xe8d3ac,roughness:.9}),
@@ -220,13 +220,14 @@ const M={
   black:new THREE.MeshStandardMaterial({color:0x141210,roughness:.6}),
 };
 const waterMat=new THREE.MeshPhysicalMaterial({map:waterCanvas,roughness:.1,metalness:0,
-  color:0x8fb8c4,transparent:true,opacity:.94,envMapIntensity:1.1,clearcoat:.6,clearcoatRoughness:.25});
+  color:0x5f8a96,transparent:true,opacity:.96,envMapIntensity:1.1,clearcoat:.6,clearcoatRoughness:.25});
 function mesh(geo,mat,x=0,y=0,z=0,parent=scene){const m=new THREE.Mesh(geo,mat);
   m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
 function box(w,h,d,mat,x,y,z,parent=scene){return mesh(new THREE.BoxGeometry(w,h,d),mat,x,y,z,parent);}
 function cyl(rt,rb,h,mat,x,y,z,parent=scene,seg=16){
   return mesh(new THREE.CylinderGeometry(rt,rb,h,seg),mat,x,y,z,parent);}
-function beamBetween(m,a,b,r=1){const d=b.clone().sub(a);const len=d.length();
+function beamBetween(m,a,b,r=1){m.userData.a=a.clone();m.userData.b=b.clone();
+  const d=b.clone().sub(a);const len=d.length();
   m.position.copy(a).addScaledVector(d,.5);m.scale.set(r,len,r);
   m.quaternion.setFromUnitVectors(V3(0,1,0),d.normalize());return m;}
 function ropeSeg(r=0.022,mat=M.rope){const m=mesh(new THREE.CylinderGeometry(r,r,1,8),mat);
@@ -239,13 +240,16 @@ farGround.rotation.x=-Math.PI/2;farGround.castShadow=false;
 const clearing=mesh(new THREE.CircleGeometry(6.4,36),M.ground,-0.2,0.0,0.4);
 clearing.rotation.x=-Math.PI/2;clearing.castShadow=false;
 // stream (right) with banks, rocks, foam
-const stream=mesh(new THREE.PlaneGeometry(3.4,7.5),waterMat,3.35,0.055,0.6);
+const stream=mesh(new THREE.PlaneGeometry(3.0,10.5),waterMat,3.35,0.055,0.2);
 stream.rotation.x=-Math.PI/2;stream.castShadow=false;
 for(const sx of[1.72,4.98]){const bank=box(0.55,0.3,7.5,M.ground,sx,-0.06,0.6);
   bank.rotation.z=sx<3?0.35:-0.35;}
 for(let i=0;i<30;i++){const lip=mesh(new THREE.SphereGeometry(0.16+rnd()*0.14,10,8),
     M.ground,i%2?1.78:4.92,0.0,-3.1+rnd()*7.2);
   lip.scale.set(1.25,0.32,1.5);lip.castShadow=false;}
+for(const sx of[1.92,4.78]){const foamStrip=mesh(new THREE.PlaneGeometry(0.34,10.2),
+  new THREE.MeshBasicMaterial({color:0xdff2fa,transparent:true,opacity:.13,depthWrite:false}),
+  sx,0.062,0.2);foamStrip.rotation.x=-Math.PI/2;foamStrip.castShadow=false;}
 for(let i=0;i<26;i++){const side=i%2?1.85:4.85;
   const r=mesh(new THREE.DodecahedronGeometry(0.1+rnd()*0.24,0),M.rock,
     side+(rnd()-.5)*.5,0.02+rnd()*.08,-2.8+rnd()*6.4);
@@ -323,15 +327,16 @@ for(let i=0;i<42;i++){const x=-5.5+rnd()*8.6,z=-2.6+rnd()*4.6;
   if(x>1.6&&x<5.1)continue;
   const f=mesh(new THREE.PlaneGeometry(0.55,0.42),M.leaf,x,0.2,z);
   f.rotation.set(-0.5-rnd()*.4,rnd()*6.28,0);}
-const bladeGeo=new THREE.PlaneGeometry(0.014,0.09,1,2);bladeGeo.translate(0,0.045,0);
+const bladeGeo=new THREE.PlaneGeometry(0.034,0.075,1,2);bladeGeo.translate(0,0.037,0);
 const bladeMat=new THREE.MeshStandardMaterial({color:0x3d6628,side:THREE.DoubleSide,roughness:1});
 const GN=3300,grass=new THREE.InstancedMesh(bladeGeo,bladeMat,GN);
 {const dummy=new THREE.Object3D();let gi=0,guard=0;
  while(gi<GN&&guard++<30000){const x=-7+rnd()*13,z=-3.6+rnd()*6.4;
   if(x>1.65&&x<5.05&&z>-3.2)continue;
   dummy.position.set(x,0,z);dummy.rotation.y=rnd()*6.28;
-  const s=0.7+rnd()*1.15;dummy.scale.set(s,s,s);dummy.updateMatrix();
-  grass.setMatrixAt(gi++,dummy.matrix);}
+  const s=0.65+rnd()*0.95;dummy.scale.set(s,s*(0.8+rnd()*0.6),s);dummy.updateMatrix();
+  grass.setMatrixAt(gi,dummy.matrix);
+  grass.setColorAt(gi,new THREE.Color().setHSL(0.29+rnd()*0.06,0.5,0.2+rnd()*0.14));gi++;}
  grass.count=gi;grass.receiveShadow=true;scene.add(grass);}
 for(let i=0;i<36;i++){const x=-5+rnd()*8,z=-2.4+rnd()*4.4;if(x>1.7)continue;
   mesh(new THREE.SphereGeometry(0.028,8,6),
@@ -369,22 +374,23 @@ houseBuildParts.forEach(m=>{m.userData.final=m.position.clone();
 // roof posts + thatch roof (two slopes)
 const roofGroup=new THREE.Group();house.add(roofGroup);
 const roofPosts=[];
-for(const[px,pz]of[[-2.1,0.82],[-2.1,-0.82],[1.05,0.82],[1.05,-0.82]]){
+for(const[px,pz]of[[1.05,0.82],[1.05,-0.82],[-2.1,-0.82],[-2.1,0.82]]){
   const post=cyl(0.05,0.06,2.18,M.logSide,px,PLAT+1.09,pz,roofGroup,10);
   post.userData.final=post.position.clone();roofPosts.push(post);}
 // FIX ROUND roof: pitched layered thatch rows (shingled steps, jittered
 // widths/ends), hanging leaf fringe on eaves+gables, thick ridge roll.
 // No flat rectangular slab silhouette.
-const thatchDark=M.thatch.clone();thatchDark.color=COL(0x7e8a64);
-const thatchWarm=M.thatch.clone();thatchWarm.color=COL(0xb4ba8e);
+const thatchDark=M.thatch.clone();thatchDark.color=COL(0x8a7a52);
+const thatchWarm=M.thatch.clone();thatchWarm.color=COL(0xc2b184);
 for(const side of[-1,1]){
-  const under=box(3.3,0.035,1.12,thatchDark,-0.52,PLAT+2.4,side*0.42,roofGroup);
+  const under=box(3.3,0.02,1.12,thatchDark,-0.52,PLAT+2.4,side*0.42,roofGroup);
   under.rotation.x=-side*0.58;
   for(let i=0;i<5;i++){const tt=i/4;               // ridge -> eave rows
     const w=3.42+rnd()*0.3, xc=-0.52+(rnd()-.5)*0.14;
-    const row=box(w,0.07,0.36,i%2?thatchWarm:M.thatch,xc,
-      PLAT+2.7-tt*0.58+(1-tt)*0.035,side*(0.13+tt*0.8),roofGroup);
-    row.rotation.x=-side*0.58;row.rotation.y=(rnd()-.5)*0.02;
+    const row=box(w,0.11,0.4,i%2?thatchWarm:M.thatch,xc,
+      PLAT+2.7-tt*0.58+(1-tt)*0.035+(rnd()-.5)*0.03,side*(0.13+tt*0.8),roofGroup);
+    row.rotation.x=-side*(0.58+(rnd()-.5)*0.07);row.rotation.y=(rnd()-.5)*0.035;
+    row.rotation.z=(rnd()-.5)*0.02;
     // ragged leaf tufts along each row's lower edge
     for(let k=0;k<9;k++){const p=mesh(new THREE.PlaneGeometry(0.42,0.34),
         k%2?M.leaf:M.leafDark,xc-w/2+0.25+k*(w-0.5)/8+(rnd()-.5)*0.12,
@@ -405,10 +411,16 @@ for(let i=0;i<22;i++){const p=mesh(new THREE.PlaneGeometry(0.6,0.46),M.leaf,
     -2.25+rnd()*3.5,PLAT+2.35+rnd()*0.5,(rnd()<.5?-1:1)*(0.15+rnd()*0.7),roofGroup);
   p.rotation.set((rnd()-.5)*1.2,rnd()*3,(rnd()-.5)*1.2);}
 // sleeping mat + blanket roll + lamp on platform
-const mat1=box(1.95,0.05,0.78,new THREE.MeshStandardMaterial({map:thatchTex,color:0xd8c49a,roughness:1}),
+const strawTex=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#c8a86a';g.fillRect(0,0,w,h);
+  for(let y=0;y<h;y+=16)for(let x=0;x<w;x+=16){
+    g.fillStyle=((x+y)/16)%2?'#b8934f':'#dcbc7e';g.fillRect(x,y,15,15);
+    g.strokeStyle='rgba(110,82,40,.5)';g.strokeRect(x+.5,y+.5,15,15);}},4,2);
+const mat1=box(1.95,0.05,0.78,new THREE.MeshStandardMaterial({map:strawTex,roughness:1}),
   0.08,PLAT+0.025,0.45,house);
-const blanket=cyl(0.11,0.11,0.72,new THREE.MeshStandardMaterial({color:0x9c4a34,roughness:.95}),
-  -0.78,PLAT+0.09,0.45,house,14);blanket.rotation.x=Math.PI/2;blanket.scale.set(0.85,0.8,0.85);
+const blanket={visible:false}; // orange roll removed (unexplained prop)
+const pillow=mesh(new THREE.SphereGeometry(0.3,16,12),
+  new THREE.MeshStandardMaterial({map:leafTex,color:0x9ab87e,roughness:1}),
+  -0.92,PLAT+0.13,0.45,house);pillow.scale.set(1.15,0.42,0.85);pillow.visible=false;
 // blanket drape over sleeping legs (curved shell, striped edge)
 const drapeMat=new THREE.MeshStandardMaterial({color:0xa85438,roughness:.97,
   side:THREE.DoubleSide});
@@ -430,18 +442,21 @@ const lampHandle=mesh(new THREE.TorusGeometry(0.07,0.01,8,18,Math.PI),M.steel,0,
 const plankKnots=planks.map(pl=>{const k=mesh(new THREE.TorusGeometry(0.085,0.028,8,16),
   M.rope,1.02,PLAT+0.03,pl.userData.final.z,scene);k.rotation.x=0.4;return k;});
 const climbRope=ropeSeg(0.024),haulRope=ropeSeg(0.022),tieRope=ropeSeg(0.018);
+const waistRope=ropeSeg(0.016);scene.add(waistRope);waistRope.visible=false;
+const tieKnot=mesh(new THREE.TorusGeometry(0.05,0.02,8,14),M.rope,0,-9,0,scene);
+tieKnot.visible=false;
 scene.add(climbRope,haulRope,tieRope);
 const pileLogs=[];
 for(let i=0;i<5;i++){const lg=cyl(0.07,0.085,1.7,M.logSide,
-  -2.15+(i%2)*0.16,0.09+Math.floor(i/2)*0.15,1.35,scene,12);
+  -3.55+(i%2)*0.16,0.09+Math.floor(i/2)*0.15,-0.15,scene,12);
   lg.rotation.z=Math.PI/2;lg.rotation.y=0.35;pileLogs.push(lg);}
 const leafBundles=[];
-for(let i=0;i<4;i++){const b=leafCluster(1.55,0.35+i*0.16,1.25,0.85,
+for(let i=0;i<4;i++){const b=leafCluster(1.7,0.35+i*0.16,-0.9,0.85,
   i%2?M.leafDark:M.leaf);leafBundles.push(b);}
-const canCrate=box(0.52,0.3,0.42,M.plankDark,1.0,PLAT+0.15,0.72,scene);
-const supplySack=mesh(new THREE.SphereGeometry(0.24,14,10),
-  new THREE.MeshStandardMaterial({color:0x8a7350,roughness:1}),-1.95,PLAT+0.16,-0.62,scene);
-supplySack.scale.set(1,0.78,1);
+const canCrate=box(0.52,0.3,0.42,M.plankDark,1.4,0.16,1.35,scene);
+const supplySack=mesh(new THREE.SphereGeometry(0.19,14,10),
+  new THREE.MeshStandardMaterial({color:0x6d5a3e,roughness:1}),-2.0,PLAT+0.12,-0.68,scene);
+supplySack.scale.set(1,0.72,1);
 const buildInfo={handL:null,handR:null,jackX:0,jackZ:0.5,phase:''};
 // rope ladder (dynamic: length, sway, coil)
 const LAD_X=1.38,LAD_Z=0.62,RUNG_STEP=0.34;
@@ -460,8 +475,11 @@ for(let i=0;i<5;i++){const c=mesh(new THREE.TorusGeometry(0.17-i*0.012,0.028,9,2
 // pulley on branch + bucket
 const PULLEY=V3(2.72,4.28,0.2);
 const pulleyGroup=new THREE.Group();pulleyGroup.position.copy(PULLEY);scene.add(pulleyGroup);
-const wheel=cyl(0.11,0.11,0.045,M.steel,0,0,0,pulleyGroup,22);wheel.rotation.x=Math.PI/2;
-const wheelGroove=mesh(new THREE.TorusGeometry(0.11,0.018,8,26),M.black,0,0,0,pulleyGroup);
+const wheel=cyl(0.115,0.115,0.05,M.plankDark,0,0,0,pulleyGroup,22);wheel.rotation.x=Math.PI/2;
+const wheelGroove=mesh(new THREE.TorusGeometry(0.115,0.016,8,26),M.rope,0,0,0,pulleyGroup);
+const wheelHub=cyl(0.032,0.032,0.09,M.steel,0,0,0,pulleyGroup,12);wheelHub.rotation.x=Math.PI/2;
+for(let i=0;i<3;i++){const spoke=box(0.2,0.028,0.056,M.plank,0,0,0,pulleyGroup);
+  spoke.rotation.z=i*Math.PI/3;}
 box(0.05,0.24,0.02,M.galv,-0.09,0.1,0,pulleyGroup);
 box(0.05,0.24,0.02,M.galv,0.09,0.1,0,pulleyGroup);
 const hookRope=ropeSeg(0.02);scene.add(hookRope);
@@ -491,7 +509,7 @@ const drip=mesh(new THREE.SphereGeometry(0.022,10,8),
   new THREE.MeshPhysicalMaterial({color:0xbfe6ff,roughness:.05,transparent:true,opacity:.9}),
   0,0,0);drip.scale.y=1.7;drip.castShadow=false;
 // tin-can alarm string around platform front + trunk
-const canPosts=[V3(-2.1,PLAT+0.95,0.82),V3(-0.5,PLAT+0.98,0.92),V3(1.05,PLAT+0.95,0.82),
+const canPosts=[V3(-2.1,PLAT+1.18,1.08),V3(-0.5,PLAT+1.22,1.16),V3(1.05,PLAT+1.18,1.08),
   V3(1.15,PLAT+0.6,-0.2),V3(0.2,PLAT+0.55,-0.95),V3(-1.6,PLAT+0.6,-0.95),V3(-2.2,PLAT+0.7,0.1)];
 const cans=[];const canStringSegs=[];
 for(let s=0;s<canPosts.length;s++){const a=canPosts[s],b=canPosts[(s+1)%canPosts.length];
@@ -513,6 +531,9 @@ for(const[ex,ey,ez]of[[-3.05,0.55,1.25],[1.2,0.5,-1.15],[-2.35,0.62,-1.35],[2.0,
     new THREE.MeshBasicMaterial({color:0xffd76a}),sx,0,0,g);e.castShadow=false;}
   eyePairs.push(g);}
 // moon, stars, fireflies, rain
+const glowTexEarly=canvasTex(64,64,(g,w,h)=>{const gr=g.createRadialGradient(32,32,2,32,32,30);
+  gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr;g.fillRect(0,0,w,h);});
 const moon=mesh(new THREE.CircleGeometry(0.85,36),
   new THREE.MeshBasicMaterial({color:0xf4ecd8,fog:false}),9.5,10.5,-18);
 moon.castShadow=false;
@@ -525,14 +546,18 @@ for(let i=0;i<7;i++){const cr=mesh(new THREE.CircleGeometry(0.08+rnd()*0.16,16),
 const starGeo=new THREE.BufferGeometry();const starPos=new Float32Array(420*3);
 for(let i=0;i<420;i++){starPos.set([(rnd()-.5)*46,5.5+rnd()*13,-19-rnd()*4],i*3);}
 starGeo.setAttribute('position',new THREE.BufferAttribute(starPos,3));
-const stars=new THREE.Points(starGeo,new THREE.PointsMaterial({color:0xffffff,size:0.055,
+const stars=new THREE.Points(starGeo,new THREE.PointsMaterial({color:0xffffff,size:0.09,map:glowTexEarly,
   transparent:true,opacity:0,fog:false,depthWrite:false}));
 scene.add(stars);
 const FF=70,ffGeo=new THREE.BufferGeometry(),ffPos=new Float32Array(FF*3),ffSeed=[];
 for(let i=0;i<FF;i++)ffSeed.push([rnd()*6.28,0.3+rnd()*0.8,rnd()*6.28]);
 ffGeo.setAttribute('position',new THREE.BufferAttribute(ffPos,3));
-const fireflies=new THREE.Points(ffGeo,new THREE.PointsMaterial({color:0xffe98a,size:0.055,
-  transparent:true,opacity:0,depthWrite:false}));
+const glowTex=canvasTex(64,64,(g,w,h)=>{const gr=g.createRadialGradient(32,32,2,32,32,30);
+  gr.addColorStop(0,'rgba(255,244,190,1)');gr.addColorStop(.4,'rgba(255,230,140,.55)');
+  gr.addColorStop(1,'rgba(255,230,140,0)');g.fillStyle=gr;g.fillRect(0,0,w,h);});
+const fireflies=new THREE.Points(ffGeo,new THREE.PointsMaterial({color:0xffe98a,size:0.11,
+  map:glowTex,transparent:true,opacity:0,depthWrite:false,
+  blending:THREE.AdditiveBlending}));
 fireflies.frustumCulled=false;scene.add(fireflies);
 const RAIN=650,rainGeo=new THREE.BufferGeometry(),rainPos=new Float32Array(RAIN*6),rainSeed=[];
 for(let i=0;i<RAIN;i++)rainSeed.push([(rnd()-.5)*15,rnd()*8,-3+rnd()*6.5,0.85+rnd()*0.4]);
@@ -657,14 +682,17 @@ function pose(C,t,o){
   const walkAmt=o.walkAmt||0;
   const bob=-0.02*Math.abs(Math.sin((o.walkDist||0)/1.1*Math.PI*2))*walkAmt+0.004*breath;
   const lean=(o.lean||0)+1.1*breath*(1-walkAmt);
+  const swaySide=Math.sin(t*2*Math.PI/3.9-0.7)*1.6*(o.breathAmp??1);
   rotWorld(C,'spine05',right,lean*0.3);
   rotWorld(C,'spine03',right,lean*0.35);
   rotWorld(C,'spine01',right,lean*0.35);
-  if(o.leanSide)rotWorld(C,'spine03',fwd,o.leanSide);
+  rotWorld(C,'spine03',fwd,(o.leanSide||0)+swaySide*0.5);
+  rotWorld(C,'spine05',fwd,swaySide*0.3);
   const twist=(o.twist||0)+(walkAmt>0?Math.sin((o.walkDist||0)/1.1*Math.PI*2)*4.5*walkAmt:0);
   if(twist){rotWorld(C,'spine03',V3(0,1,0),twist*0.55);
     rotWorld(C,'spine01',V3(0,1,0),twist*0.45);}
-  rotWorld(C,'neck01',right,(o.headPitch||0)*0.5-lean*0.32);
+  const headLag=Math.sin(t*2*Math.PI/3.9-1.2)*1.8*(o.breathAmp??1);
+  rotWorld(C,'neck01',right,(o.headPitch||0)*0.5-lean*0.32+headLag*0.5);
   rotWorld(C,'head',right,(o.headPitch||0)*0.5-lean*0.18);
   if(o.headYaw){rotWorld(C,'neck01',V3(0,1,0),o.headYaw*0.45);
     rotWorld(C,'head',V3(0,1,0),o.headYaw*0.55);}
@@ -673,7 +701,7 @@ function pose(C,t,o){
     rotWorld(C,'oculi01.'+sd,right,-o.brow*7);
     rotWorld(C,'oculi02.'+sd,fwd,(sd==='L'?1:-1)*o.brow*9);}
   if(o.smile)for(const sd of['L','R']){const b=bn(C,'oris07.'+sd);
-    if(b)b.position.y+=o.smile*0.012;}
+    if(b)b.position.y+=o.smile*0.02;}
   if(o.eyesClosed)for(const sd of['L','R']){
     rotWorld(C,'oculi01.'+sd,right,16*o.eyesClosed);}
   C.group.position.y+=bob;
@@ -910,18 +938,18 @@ function lightAt(t){
 const SHOTS={
  1:[[-1.05,1.85,5.9],[-1.95,1.3,0.35]],
  2:[[-1.15,1.5,5.3],[-2.3,0.95,0.45]],
- 3:[[0.3,2.7,6.6],[-0.55,2.55,0.1]],
- 4:[[0.9,3.6,5.4],[0.1,3.1,0.15]],
- 5:[[0.9,4.95,8.7],[-0.6,4.05,0]],
- 6:[[2.2,3.25,5.4],[0.55,2.9,0.3]],
+ 3:[[0.25,2.65,5.9],[-0.5,2.5,0.1]],
+ 4:[[0.85,3.55,4.7],[0.15,3.15,0.2]],
+ 5:[[0.8,4.65,6.3],[-0.5,3.95,0]],
+ 6:[[2.0,3.2,4.8],[0.6,2.95,0.35]],
  7:[[2.5,3.9,6.4],[0.45,3.25,0.3]],
- 8:[[1.9,4.0,7.6],[0.85,2.95,0.3]],
- 9:[[2.3,3.5,9.0],[1.65,2.75,0.2]],
+ 8:[[1.7,3.9,6.2],[0.7,3.0,0.3]],
+ 9:[[2.15,3.55,7.1],[1.55,2.8,0.2]],
  10:[[1.6,4.2,5.8],[0.15,3.65,0.4]],
- 11:[[1.0,4.0,7.0],[-0.55,3.45,0.3]],
+ 11:[[0.95,3.95,6.1],[-0.5,3.4,0.3]],
  12:[[-0.1,3.75,5.6],[-1.15,3.3,0.3]],
- 13:[[0.7,3.2,11.0],[0.05,2.5,0.2]],
- 14:[[0.9,3.1,9.8],[0.15,2.55,0.2]],
+ 13:[[0.65,3.15,8.7],[0.0,2.45,0.2]],
+ 14:[[0.85,3.05,8.3],[0.1,2.5,0.2]],
  15:[[0.1,3.8,6.0],[-0.75,3.3,0.2]],
  16:[[-0.55,4.55,5.6],[-1.05,4.0,0.3]]};
 function shotAt(n,u,t){
@@ -987,18 +1015,53 @@ function climbPose(t,feetY,phase,effort=0.6,cx=LAD_X,cz=LAD_Z){
           R:V3(-0.16,0.085+fR*RUNG_STEP*0.8,0.25)},
     curlL:0.97,curlR:0.97,footPitch:-14};
 }
+function ropeClimbPose(t,feetY,phase){
+  // hands WRAP the rope (rope x=-0.08,z=0.42), hand-over-hand;
+  // feet planted on trunk face, knees bent, body close to trunk.
+  const cyc=(ph,off)=>{const p=((ph+off)%1+1)%1;
+    return p<0.5?0:smooth((p-0.5)*2);};
+  const hL=cyc(phase,0),hR=cyc(phase,0.5),fL=cyc(phase,0.5),fR=cyc(phase,0);
+  const ry=-2.32; // facing trunk, back 3/4 to camera
+  return{x:-0.02,y:feetY-0.085,z:0.5,ry,lean:14,brow:0.9,jaw:6,
+    headPitch:-16,headYaw:18,twist:Math.sin(phase*Math.PI*2)*7,
+    hands:{L:V3(-0.08,feetY+1.52+hL*0.34,0.42),
+           R:V3(-0.08,feetY+1.52+hR*0.34,0.42)},
+    feet:{L:V3(0.17,0.085+fL*0.3,0.34),R:V3(-0.17,0.085+fR*0.3,0.34)},
+    curlL:1,curlR:1,footPitch:-22};
+}
+function blendJ(a,b,k){
+  const o={};const num=['x','y','z','ry','pitch','roll','lean','leanSide','twist',
+    'headPitch','headYaw','jaw','brow','smile','eyesClosed','curlL','curlR',
+    'footPitch','breathAmp','walkAmt','walkDist','stanceZ'];
+  for(const f of num){const va=a[f]??0,vb=b[f]??0;o[f]=lerp(va,vb,k);}
+  for(const grp of['hands','handLocal','feet']){
+    if(a[grp]&&b[grp]){o[grp]={};
+      for(const sd of['L','R'])if(a[grp][sd]&&b[grp][sd])
+        o[grp][sd]=a[grp][sd].clone().lerp(b[grp][sd],k);
+      if(!Object.keys(o[grp]).length)delete o[grp];}
+    else if(k>=0.5&&b[grp])o[grp]=b[grp];
+    else if(k<0.5&&a[grp])o[grp]=a[grp];}
+  return o;
+}
+function sitPose(extra={}){
+  return Object.assign({x:-0.35,y:PLAT-0.44,z:0.55,ry:0.95,lean:14,brow:1,
+    jaw:4,headPitch:26,headYaw:6,roll:0,
+    handLocal:{L:V3(0.32,0.72,0.36),R:V3(-0.3,0.7,0.34)},
+    feet:{L:V3(0.17,0.53,0.46),R:V3(-0.17,0.53,0.42)}},extra);
+}
 function sleepPose(t,extra={}){
   // FIX ROUND: relaxed side-sleep — knees bent/staggered, one arm
   // tucked under head, other across body, head turned into pillow,
   // deeper breathing rise. Not a stiff plank.
   const br=Math.sin(t*2*Math.PI/4.4);
-  return Object.assign({x:0.1,y:PLAT+0.23+br*0.008,z:0.45,ry:0.08,
-    roll:1.38,lean:4,twist:5,
-    brow:0,jaw:1.5,headPitch:14,headYaw:-18,eyesClosed:1,breathAmp:1.15,
-    handLocal:{L:V3(0.24,1.08,0.34),R:V3(-0.06,0.98,0.36)},curlL:0.45,curlR:0.4,
-    feet:{L:V3(0.17,0.38,0.14),R:V3(-0.1,0.24,-0.05)}},extra);
+  return Object.assign({x:0.1,y:PLAT+0.1+br*0.006,z:0.45,ry:0.08,
+    roll:1.42,lean:4,twist:5,
+    brow:0,jaw:1.5,headPitch:10,headYaw:-14,eyesClosed:1,breathAmp:1.15,
+    handLocal:{L:V3(0.22,1.02,0.3),R:V3(0.02,0.9,0.34)},curlL:0.45,curlR:0.4,
+    feet:{L:V3(0.17,0.34,0.16),R:V3(-0.1,0.22,-0.02)}},extra);
 }
 let flexAmt=0;
+let prevSmooth=null;
 function choreo(t){
   const{n,u}=lineAt(t);
   lightAt(t);
@@ -1008,10 +1071,11 @@ function choreo(t){
   // ===== BUILD CAUSALITY (Abid: fast ho, lekin kare character hi) =====
   buildInfo.handL=buildInfo.handR=null;buildInfo.phase='';
   climbRope.visible=haulRope.visible=tieRope.visible=false;
-  const pilePos=i=>V3(-2.85,0.16+i*0.075,0.15);
+  waistRope.visible=false;tieKnot.visible=false;
+  const pilePos=i=>V3(-3.35,0.16+i*0.075,-0.35);
   const beamK=n<3?0:n===3?smooth(clamp((u-0.86)/0.14,0,1)):1;
   platBeams.forEach((b,i)=>{const k=clamp(beamK*3-i,0,1);
-    const from=V3(-2.0,0.22+i*0.14,1.3);
+    const from=V3(-3.3,0.22+i*0.14,-0.5);
     b.position.copy(from.lerp(b.userData.final,smooth(k)));
     b.rotation.x=Math.PI/2;b.visible=true;});
   const strutK=n<4?0:n===4?smooth(clamp(u/0.14,0,1)):1;
@@ -1019,17 +1083,17 @@ function choreo(t){
     let k;
     if(isRail){k=n<5?0:n===5?clamp(smooth(clamp((u-0.24)/0.16,0,1))*8-(i-4),0,1):1;}
     else k=clamp(strutK*4-i,0,1);
-    const from=V3(-1.9+(i%3)*0.2,0.18+Math.floor(i/3)*0.13,1.32);
+    const from=V3(-3.25+(i%3)*0.2,0.18+Math.floor(i/3)*0.13,-0.55);
     m.position.copy(from.lerp(m.userData.final,smooth(clamp(k,0,1))));
     m.quaternion.copy(m.userData.finalQ);m.scale.copy(m.userData.finalS);
     m.visible=true;
-    if(isRail&&n===5&&k>0.5&&k<1){
-      buildInfo.handL=m.position.clone().add(V3(-0.2,0.3,0.14));
-      buildInfo.handL.y=Math.max(buildInfo.handL.y,PLAT+0.3);
-      buildInfo.handR=m.position.clone().add(V3(0.24,0.34,0.1));
-      buildInfo.handR.y=Math.max(buildInfo.handR.y,PLAT+0.34);
-      buildInfo.jackX=clamp(m.position.x,-1.6,0.8);
-      buildInfo.jackZ=clamp(m.position.z-0.35,-0.6,0.62);
+    if(isRail&&n===5&&u>0.24&&u<0.42){
+      const sw=smooth(clamp((u-0.24)/0.18,0,1));
+      buildInfo.jackX=lerp(-1.95,0.95,sw);
+      buildInfo.jackZ=-0.35+0.45*Math.exp(-Math.pow((buildInfo.jackX+0.7)/0.55,2));
+      const tieA=Math.sin(t*8);
+      buildInfo.handL=V3(buildInfo.jackX-0.14,PLAT+0.78+tieA*0.04,-0.72);
+      buildInfo.handR=V3(buildInfo.jackX+0.16,PLAT+0.74-tieA*0.04,-0.7);
       buildInfo.phase='railing';}});
   let curPlank=-1,curPhase=0;
   planks.forEach((pl,i)=>{
@@ -1052,17 +1116,19 @@ function choreo(t){
       const end=V3(Math.min(pl.position.x+1.62,1.02),pl.position.y+0.1,pl.position.z);
       if(curPhase<0.45){haulRope.visible=true;
         beamBetween(haulRope,V3(0.86,PLAT+1.18,fin.z+0.14),end);
-        buildInfo.handL=V3(0.86,PLAT+1.18,fin.z+0.14);
-        buildInfo.handR=V3(0.8,PLAT+0.94,fin.z+0.2);}
+        buildInfo.handL=V3(0.84,PLAT+1.12,fin.z+0.16);
+        buildInfo.handR=V3(0.78,PLAT+0.9,fin.z+0.22);}
       else if(curPhase<0.78){buildInfo.handL=end.clone().add(V3(-0.12,0.08,0.14));
         buildInfo.handR=end.clone().add(V3(-0.3,0.06,-0.1));}
       else{const tie=Math.sin(t*9);
-        buildInfo.handL=V3(1.0,PLAT+0.44+tie*0.07,fin.z+0.13);
-        buildInfo.handR=V3(1.08,PLAT+0.4-tie*0.07,fin.z-0.02);
-        tieRope.visible=true;
-        beamBetween(tieRope,buildInfo.handL,V3(1.02,PLAT+0.12,fin.z));}
-      buildInfo.jackX=curPhase>=0.78?0.9:0.72;
-      buildInfo.jackZ=clamp(fin.z+0.28,-0.6,0.78);
+        const knotP=V3(1.02,PLAT+0.16,fin.z);
+        buildInfo.handL=knotP.clone().add(V3(-0.03,0.09+tie*0.035,0.05));
+        buildInfo.handR=knotP.clone().add(V3(0.05,0.07-tie*0.035,-0.04));
+        tieRope.visible=true;tieKnot.visible=true;
+        tieKnot.position.copy(knotP);tieKnot.rotation.set(0.4,tie*0.3,0.2);
+        beamBetween(tieRope,buildInfo.handL,knotP);}
+      buildInfo.jackX=curPhase>=0.78?0.82:0.72;
+      buildInfo.jackZ=clamp(fin.z+0.34,-0.55,0.78);
       buildInfo.phase='plank';}
   });
   platGroup.visible=true;
@@ -1074,12 +1140,12 @@ function choreo(t){
     post.position.copy(lying.lerp(fin,smooth(clamp(k,0,1))));
     post.rotation.z=(1-smooth(clamp(k,0,1)))*1.35*(fin.x<0?-1:1);
     post.visible=n>=4;
-    if(n===5&&k>0&&k<1){buildInfo.handL=post.position.clone().add(V3(0,0.4,0.16));
+    if(n===5&&k>0.35&&k<1){buildInfo.handL=post.position.clone().add(V3(0,0.4,0.16));
       buildInfo.handL.y=clamp(buildInfo.handL.y,PLAT+0.35,PLAT+1.0);
       buildInfo.handR=post.position.clone().add(V3(0.14,0.22,0.1));
       buildInfo.handR.y=clamp(buildInfo.handR.y,PLAT+0.3,PLAT+0.9);
-      buildInfo.jackX=clamp(post.position.x+0.42,-1.7,0.9);
-      buildInfo.jackZ=clamp(post.position.z-0.25,-0.6,0.62);
+      buildInfo.jackX=clamp(post.position.x+0.48,-1.55,0.95);
+      buildInfo.jackZ=clamp(post.position.z+0.58,-0.35,0.78);
       buildInfo.phase='post';}});
   const roofItems=roofHome.filter(h=>!roofPosts.includes(h.m))
     .sort((a,b)=>a.p.y-b.p.y);
@@ -1107,17 +1173,32 @@ function choreo(t){
   roofGroup.visible=n>=4;
   leafBundles.forEach(b=>b.visible=n<5||(n===5&&u<0.85));
   pileLogs.forEach(l=>l.visible=n<5);
-  supplySack.visible=n>=4;canCrate.visible=n>=10;
-  mat1.visible=blanket.visible=lampGroup.visible=n>=4;
-  drape.visible=drapeEdge.visible=n>=4;
-  if(n<12){drape.position.set(-0.72,PLAT+0.1,0.45);drape.scale.set(0.42,1.4,0.9);
-    drapeEdge.visible=false;}
-  else if(n===12&&u<0.2){const k=smooth(u/0.2);
-    drape.position.set(lerp(-0.72,0.52,k),PLAT+0.16,0.45);
+  supplySack.visible=n>=4&&n<12;
+  mat1.visible=n>=5||(n===4&&u>0.88);lampGroup.visible=n>=7;
+  pillow.visible=n>=12;
+  if(n===12&&u<0.18){const k=smooth(u/0.18); // Jack places leaf pillow
+    pillow.position.set(lerp(-1.7,-1.28,k),PLAT+0.13+Math.sin(k*Math.PI)*0.22,0.45);}
+  else pillow.position.set(-1.28,PLAT+0.11,0.45);
+  drape.visible=drapeEdge.visible=n>=12;
+  if(n===12&&u<0.3){const k=smooth(clamp((u-0.05)/0.25,0,1)); // pulls blanket from sack side
+    drape.position.set(lerp(-1.55,0.52,k),PLAT+0.16+Math.sin(k*Math.PI)*0.15,0.45);
     drape.scale.set(lerp(0.42,1,k),lerp(1.4,1,k),lerp(0.9,1,k));
     drapeEdge.visible=k>0.7;}
-  else{drape.position.set(0.52,PLAT+0.16,0.45);drape.scale.set(1,1,1);
-    drapeEdge.visible=true;}
+  else if(n>=12){drape.position.set(0.45,PLAT+0.26,0.6);drape.rotation.z=-0.04;drape.scale.set(1,1,1);
+    drapeEdge.position.set(0.9,PLAT+0.24,0.6);drapeEdge.visible=true;}
+  // can crate: on ground by bundles, Jack hauls it up at beat 11 start
+  canCrate.visible=true;
+  if(n<11)canCrate.position.set(1.4,0.16,1.35);
+  else if(n===11&&u<0.1){const k=smooth(u/0.1);
+    canCrate.position.copy(V3(1.4,0.16,1.35).lerp(V3(1.0,PLAT+0.15,0.72),k));
+    canCrate.position.y+=Math.sin(k*Math.PI)*0.3;
+    haulRope.visible=true;
+    beamBetween(haulRope,V3(0.95,PLAT+1.05,0.55),
+      canCrate.position.clone().add(V3(0,0.18,0)));
+    buildInfo.handL=V3(0.95,PLAT+1.05,0.55);
+    buildInfo.handR=V3(0.88,PLAT+0.85,0.6);
+    buildInfo.jackX=0.72;buildInfo.jackZ=0.5;buildInfo.phase='crate';}
+  else canCrate.position.set(1.0,PLAT+0.15,0.72);
   const lampOn=n>=7?1:0;
   lampLight.intensity=lampOn*(13+Math.sin(t*11)*0.8+Math.sin(t*23.7)*0.5);
   flame.visible=!!lampOn;flame.scale.set(1,1.7+Math.sin(t*13)*0.18,1);
@@ -1148,8 +1229,8 @@ function choreo(t){
   if(n===6){ladBuild=smooth(clamp(u/0.45,0,1));
     ladLen=u<0.45?0:lerp(0.25,PLAT-0.12,smooth(clamp((u-0.45)/0.17,0,1)));}
   else if(n===7){const k=smooth(clamp((u-0.12)/0.76,0,1));
-    ladLen=lerp(PLAT-0.12,0.5,k);coilK=k;ladBuild=1;}
-  else if(n>7){ladLen=0.5;coilK=1;ladBuild=1;}
+    ladLen=lerp(PLAT-0.12,0.2,k);coilK=k;ladBuild=1;}
+  else if(n>7){ladLen=0.2;coilK=1;ladBuild=1;}
   ladderGroup.visible=n>=6;
   const lad=ladderState(Math.max(ladLen,0.01),n>=6&&n<=7?0.05:0.015,t);
   if(n===6&&u<0.62){
@@ -1162,9 +1243,12 @@ function choreo(t){
       const pos=pile.lerp(laid,smooth(clamp(k,0,1))).lerp(hang,unroll);
       r.position.copy(pos);r.visible=n>=6;
       r.rotation.set(0,lerp(Math.PI/2,0,unroll),Math.PI/2);
-      if(k>0&&k<1&&u<0.45){buildInfo.handL=pos.clone().add(V3(0,0.12,0.24));
-        buildInfo.handR=pos.clone().add(V3(0.05,0.1,-0.24));
-        buildInfo.jackX=clamp(pos.x-0.15,-0.2,0.95);buildInfo.jackZ=0.42;
+      if(k>0&&k<1&&u<0.45){const tieA=Math.sin(t*8);
+        buildInfo.handL=pos.clone().add(V3(-0.02,0.09+tieA*0.03,0.13));
+        buildInfo.handR=pos.clone().add(V3(0.03,0.08-tieA*0.03,0.16));
+        tieKnot.visible=true;tieKnot.position.copy(pos.clone().add(V3(0,0.02,0.15)));
+        tieKnot.rotation.set(1.2,tieA*0.3,0);
+        buildInfo.jackX=clamp(pos.x-0.05,-0.2,0.95);buildInfo.jackZ=1.02;
         buildInfo.phase='rung';}});
     const laidBot=V3(0.12,PLAT+0.07,LAD_Z);
     beamBetween(ladSideL,laidTop.clone().add(V3(0,0,-0.21))
@@ -1195,14 +1279,15 @@ function choreo(t){
     c.g.rotation.z=k>=1?swing:0.25;c.g.rotation.x=k>=1?
       Math.cos(t*1.6+c.ph)*0.04+(clang>0?Math.cos(t*15+c.ph)*0.4*clang:0):0;
     beamBetween(c.drop,V3(0,0,0),V3(0,-0.1,0));
-    if(n===11&&k>0&&k<1){buildInfo.handL=c.g.position.clone().add(V3(-0.08,0.14,0.12));
-      buildInfo.handR=c.g.position.clone().add(V3(0.1,0.1,-0.08));
+    if(n===11&&k>0&&k<1){const tieA=Math.sin(t*7+i);
+      buildInfo.handL=c.g.position.clone().add(V3(-0.03,0.06+tieA*0.03,0.07));
+      buildInfo.handR=c.g.position.clone().add(V3(0.04,0.04-tieA*0.03,0.05));
+      tieKnot.visible=true;
+      tieKnot.position.copy(c.g.position.clone().add(V3(0,0.02,0.05)));
+      tieKnot.rotation.set(0.5,tieA*0.3,0.3);
       buildInfo.jackX=clamp(c.g.position.x,-1.9,0.95);
-      buildInfo.jackZ=clamp(c.g.position.z-0.28,-0.6,0.62);
-      {const dx=buildInfo.jackX-TRUNK_X,dz=buildInfo.jackZ-TRUNK_Z;
-       const dd=Math.hypot(dx,dz);
-       if(dd<0.98){buildInfo.jackX=TRUNK_X+dx/dd*0.98;
-         buildInfo.jackZ=TRUNK_Z+dz/dd*0.98;}}
+      buildInfo.jackZ=clamp(c.g.position.z+0.34,-0.72,1.08);
+
       buildInfo.phase='can';}});
   {let si=0;for(let sIdx=0;sIdx<canPosts.length;sIdx++){
     const a=canPosts[sIdx],b=canPosts[(sIdx+1)%canPosts.length];
@@ -1213,8 +1298,8 @@ function choreo(t){
       const segU=(sIdx+(k-1)/4)/canPosts.length;
       canStringSegs[si].visible=n>11||(n===11&&canBuild>segU);
       beamBetween(canStringSegs[si++],prev,pp);prev=pp;}}}
-  funnel.visible=n>=5;
-  if(n<10){funnel.position.set(0.72,PLAT+0.35,0.85);funnel.rotation.z=0.9;}
+  funnel.visible=n>=10;
+  if(n<10){funnel.position.set(0.95,PLAT+0.35,-0.62);funnel.rotation.z=0.9;}
   drip.visible=false;
   dustP.burst(0,-30,0,-1);splashP.burst(0,-30,0,-1);leafP.burst(0,-30,0,-1);
   bucket.visible=true;bucketWater.visible=false;
@@ -1263,38 +1348,42 @@ function choreo(t){
       bucket.position.set(-1.75,0.49,1.05);}
     else{const k=smooth(clamp((u-0.54)/0.46,0,1));
       const feetY=lerp(0.3,PLAT-0.35,k*k*(3-2*k));
-      Object.assign(J,climbPose(t,feetY,k*3.4,0.9,-0.08,0.42));
+      Object.assign(J,ropeClimbPose(t,feetY,k*3.4));
       climbRope.visible=true;
       beamBetween(climbRope,V3(0.1,4.52,0.5),V3(-0.08,0.12,0.42));
-      // bucket hangs from his waist rope — carried up, not teleported
-      bucket.position.set(J.x+0.3,Math.max(J.y-0.12,0.49),J.z+0.22);
-      bucket.rotation.set(0.1,0,Math.sin(t*2.2)*0.12);
+      // bucket tied at waist by visible rope knot, swings with body
+      bucket.position.set(J.x+0.34,Math.max(J.y+0.62,0.49),J.z+0.1);
+      bucket.rotation.set(0.08,0,Math.sin(t*2.2)*0.14);
+      waistRope.visible=true;
+      beamBetween(waistRope,V3(J.x+0.16,J.y+0.95,J.z+0.05),
+        bucket.position.clone().add(V3(0,0.02,0)));
       if(k>0.86){const kk=smooth(clamp((k-0.86)/0.14,0,1));
         J.y=lerp(J.y,PLAT-0.18,kk);J.x=lerp(J.x,0.42,kk);J.z=lerp(J.z,0.4,kk);
         J.lean=lerp(J.lean,8,kk);J.ry=lerp(J.ry,0.7,kk);
         J.headYaw=lerp(J.headYaw||0,0,kk);
         J.hands={L:V3(0.12,PLAT+0.75,0.5),R:V3(0.55,PLAT+0.7,0.55)};
         J.feet={L:V3(0.18,0.28,0.42),R:V3(-0.18,0.28,0.38)};
-        bucket.position.set(0.95,PLAT+0.49,0.78);bucket.rotation.set(0,0,0);}}
+        bucket.position.set(-1.82,PLAT+0.49,-0.5);bucket.rotation.set(0,0,0);}}
   }
   if(n===4){ // Jack hauls every plank up, slides it, ties it, tests flex
     if(u<0.14){const tie=Math.sin(t*7); // tie support struts first
-      Object.assign(J,{x:0.55,y:PLAT-0.18,z:0.45,ry:0.9,lean:24,brow:0.8,jaw:3,
+      Object.assign(J,{x:0.68,y:PLAT-0.48,z:0.5,ry:0.55,lean:30,brow:0.8,jaw:3,
         headPitch:20,twist:tie*7,
-        hands:{L:V3(0.82,PLAT+0.28+tie*0.06,0.62),R:V3(0.94,PLAT+0.22-tie*0.06,0.5)},
+        hands:{L:V3(0.86,PLAT+0.34+tie*0.05,0.6),R:V3(0.96,PLAT+0.28-tie*0.05,0.5)},
         curlL:0.95,curlR:0.95,
-        feet:{L:V3(0.18,0.28,0.42),R:V3(-0.18,0.28,0.38)}});}
+        feet:{L:V3(0.18,0.56,0.42),R:V3(-0.18,0.56,0.38)}});}
     else if(u<0.88){
       const pull=Math.sin(t*8.5);
       const kneel=buildInfo.phase==='plank'&&
-        buildInfo.handL&&buildInfo.handL.y<PLAT+0.5;
-      Object.assign(J,{x:buildInfo.jackX,y:kneel?PLAT-0.55:PLAT,z:buildInfo.jackZ,
-        ry:0.85,lean:kneel?42:19+pull*3,brow:0.85,jaw:2+4*Math.abs(pull),
+        buildInfo.handL&&buildInfo.handL.y<PLAT+0.78;
+      const jy4=kneel?clamp(buildInfo.handL.y-1.02,PLAT-0.62,PLAT-0.3):PLAT;
+      Object.assign(J,{x:buildInfo.jackX,y:jy4,z:buildInfo.jackZ,
+        ry:0.38,lean:kneel?36:17+pull*3,brow:0.85,jaw:2+4*Math.abs(pull),
         headPitch:17,twist:pull*6,
         hands:{L:buildInfo.handL||V3(0.86,PLAT+1.1,0.6),
                R:buildInfo.handR||V3(0.8,PLAT+0.9,0.66)},
         curlL:0.97,curlR:0.97,
-        feet:kneel?{L:V3(0.17,0.53,0.3),R:V3(-0.17,0.53,-0.28)}
+        feet:kneel?{L:V3(0.17,PLAT-jy4+0.02,0.3),R:V3(-0.17,PLAT-jy4+0.02,-0.28)}
           :{L:V3(0.17,0.085,0.26),R:V3(-0.17,0.085,-0.22)}});
       flexAmt=Math.max(flexAmt,0.01);}
     else{const k=clamp((u-0.88)/0.12,0,1);
@@ -1304,32 +1393,35 @@ function choreo(t){
         handLocal:{L:V3(0.42,1.05,0.15),R:V3(-0.42,1.05,0.15)},
         feet:{L:V3(0.16,0.085,0.05),R:V3(-0.16,0.085,-0.05)}});
       flexAmt=Math.max(flexAmt,0.028*(1-bounce)+0.008);}
-    bucket.position.set(0.95,PLAT+0.49,0.78);bucket.rotation.set(0,0,0);
+    bucket.position.set(-1.82,PLAT+0.49,-0.5);bucket.rotation.set(0,0,0);
   }
   if(n===5){ // Jack raises posts, ties railing, places thatch layers
     const pull=Math.sin(t*6.5);
-    const kneel5=['railing','post'].includes(buildInfo.phase);
-    Object.assign(J,{x:buildInfo.jackX||-0.18,y:kneel5?PLAT-0.45:PLAT,
-      z:buildInfo.jackZ??0.42,ry:0.5,lean:kneel5?34:13+pull*3,brow:0.65,jaw:2+3*Math.abs(pull),
+    const kneel5=['railing','post'].includes(buildInfo.phase)||
+      (buildInfo.handL&&buildInfo.handL.y<PLAT+0.78);
+    const jy5=kneel5?clamp((buildInfo.handL?buildInfo.handL.y:PLAT+0.6)-1.02,
+      PLAT-0.62,PLAT-0.1):PLAT;
+    Object.assign(J,{x:buildInfo.jackX||-0.18,y:jy5,
+      z:buildInfo.jackZ??0.42,ry:0.3,lean:kneel5?30:12+pull*3,brow:0.65,jaw:2+3*Math.abs(pull),
       headPitch:buildInfo.phase==='thatch'?-20:6,twist:pull*6,
       hands:buildInfo.handL?{L:buildInfo.handL,R:buildInfo.handR}:undefined,
       handLocal:buildInfo.handL?undefined:{L:V3(0.36,1.05,0.32),R:V3(-0.34,1.0,0.3)},
       curlL:0.85,curlR:0.85,
-      feet:kneel5?{L:V3(0.17,0.53,0.24),R:V3(-0.17,0.53,-0.22)}:{L:V3(0.17,0.085,0.2),R:V3(-0.17,0.085,-0.18)}});
+      feet:kneel5?{L:V3(0.17,PLAT-jy5+0.02,0.24),R:V3(-0.17,PLAT-jy5+0.02,-0.22)}:{L:V3(0.17,0.085,0.2),R:V3(-0.17,0.085,-0.18)}});
     if(u>0.88){J.smile=0.85;J.brow=0.1;J.lean=5;J.headPitch=-12;J.ry=0.35;
       J.hands={R:V3(0.05,PLAT+1.18,0.82)};J.handLocal={L:V3(0.28,0.9,0.2)};
       J.curlR=0.1;J.x=0.0;J.z=0.4;}
-    bucket.position.set(0.95,PLAT+0.49,0.78);bucket.rotation.set(0,0,0);
+    bucket.position.set(-1.82,PLAT+0.49,-0.5);bucket.rotation.set(0,0,0);
     if(rainAmt>0.3)leafP.burst(-0.5,PLAT+1.9,0.95,((t*0.7)%1),0.5,0.4);
   }
   if(n===6){ // Jack ties ladder rungs himself, unrolls, climbs test
     if(u<0.45){const tie=Math.sin(t*8);
-      Object.assign(J,{x:buildInfo.jackX,y:PLAT-0.42,z:0.34,ry:0.25,
-        lean:30,brow:0.7,jaw:2,headPitch:26,twist:tie*6,
+      Object.assign(J,{x:buildInfo.jackX,y:PLAT-0.6,z:1.02,ry:2.35,
+        lean:34,brow:0.7,jaw:2,headPitch:26,headYaw:-20,twist:tie*6,
         hands:{L:buildInfo.handL||V3(0.6,PLAT+0.2,0.85),
                R:buildInfo.handR||V3(0.68,PLAT+0.18,0.4)},
         curlL:0.95,curlR:0.95,
-        feet:{L:V3(0.17,0.51,0.3),R:V3(-0.17,0.51,-0.28)}});}
+        feet:{L:V3(0.17,0.68,0.3),R:V3(-0.17,0.68,-0.28)}});}
     else if(u<0.62){Object.assign(J,{x:1.0,y:PLAT,z:0.55,ry:0.55,lean:16,
       brow:0.5,jaw:3,headPitch:24,
       hands:{L:V3(LAD_X-0.25,PLAT+1.0,LAD_Z),R:V3(LAD_X-0.1,PLAT+1.02,LAD_Z)},
@@ -1346,7 +1438,7 @@ function choreo(t){
         J.feet={L:V3(0.16,0.085,0.05),R:V3(-0.16,0.085,-0.05)};
         J.smile=0.6*kk;J.brow=lerp(J.brow,0.1,kk);}
       flexAmt=Math.max(flexAmt,0.016*down+0.006);}
-    bucket.position.set(0.95,PLAT+0.49,0.78);bucket.rotation.set(0,0,0);
+    bucket.position.set(-1.82,PLAT+0.49,-0.5);bucket.rotation.set(0,0,0);
   }
   if(n===7){ // night: haul ladder up hand-over-hand, coil grows
     const pull=Math.sin(t*3.1);
@@ -1358,15 +1450,16 @@ function choreo(t){
       feet:{L:V3(0.17,0.085,0.24),R:V3(-0.17,0.085,-0.2)}});
     if(u>0.88){J.smile=0.8;J.brow=0.05;J.lean=5;J.headPitch=2;
       J.hands=null;J.handLocal={L:V3(0.3,0.95,0.2),R:V3(-0.3,0.95,0.2)};}
-    bucket.position.set(0.95,PLAT+0.49,0.78);bucket.rotation.set(0,0,0);
+    bucket.position.set(-1.82,PLAT+0.49,-0.5);bucket.rotation.set(0,0,0);
   }
   if(n===8){ // empty bucket, stream far below, worried
     const look=Math.sin(clamp(u,0,1)*Math.PI);
-    Object.assign(J,{x:0.55,y:PLAT,z:0.5,ry:1.05,lean:13,brow:1,jaw:4,
+    const handP=V3(0.86,PLAT+0.98,0.72);
+    Object.assign(J,{x:0.55,y:PLAT,z:0.5,ry:0.85,lean:13,brow:1,jaw:4,
       headPitch:lerp(6,30,look),headYaw:10,
-      handLocal:{R:V3(-0.34,0.92,0.3),L:V3(0.26,1.05,0.24)},curlR:0.9});
-    bucket.position.copy(V3(0.55,PLAT,0.5).add(V3(0.28,0.92,0.28)));
-    bucket.rotation.set(look*0.85,0,look*0.3);
+      hands:{R:handP},handLocal:{L:V3(0.26,1.05,0.24)},curlR:0.97});
+    bucket.position.copy(handP); // handle top IN his hand
+    bucket.rotation.set(look*0.7,0,look*0.25);
   }
   if(n===9){ // Jack ties pulley to branch FIRST, then bucket work
     const k=clamp(u,0,1);
@@ -1381,7 +1474,7 @@ function choreo(t){
                R:V3(0.94,PLAT+1.02+Math.max(-pull,0)*0.2,0.56)},
         curlL:0.97,curlR:0.97,
         feet:{L:V3(0.17,0.085,0.24),R:V3(-0.17,0.085,-0.2)}});
-      bucket.position.set(0.95,PLAT+0.49,0.78);bucket.rotation.set(0,0,0);
+      bucket.position.set(-1.82,PLAT+0.49,-0.5);bucket.rotation.set(0,0,0);
       ropeToPulley.visible=true;
       beamBetween(ropeToPulley,V3(0.98,PLAT+1.14,0.53),
         pulleyGroup.position.clone().add(V3(-0.08,0,0)));}
@@ -1400,9 +1493,9 @@ function choreo(t){
       bucketWater.position.y=lerp(-0.4,-0.23,smooth(clamp((kk-0.48)/0.2,0,1)));
       if(phase==='dip')splashP.burst(bx,0.14,PULLEY.z,((kk-0.34)/0.16)*0.7,0.9,1.25);
       const pull=phase==='up'?Math.sin(t*3.4):Math.sin(t*2.2)*0.5;
-      const handTop=V3(0.98,PLAT+1.22+Math.max(pull,0)*0.26,0.42);
-      const handLow=V3(0.9,PLAT+0.98+Math.max(-pull,0)*0.26,0.48);
-      Object.assign(J,{x:0.68,y:PLAT,z:0.42,ry:1.25,lean:phase==='up'?17+pull*4:12,
+      const handTop=V3(0.98,PLAT+1.22+Math.max(pull,0)*0.26,0.28);
+      const handLow=V3(0.9,PLAT+0.98+Math.max(-pull,0)*0.26,0.32);
+      Object.assign(J,{x:0.68,y:PLAT,z:0.34,ry:1.1,lean:phase==='up'?17+pull*4:12,
         brow:phase==='up'?0.85:0.45,jaw:phase==='up'?2+4*Math.abs(pull):2,
         headPitch:16,twist:pull*7,
         hands:{L:handTop,R:handLow},curlL:0.97,curlR:0.97,
@@ -1418,55 +1511,73 @@ function choreo(t){
     if(u<0.22){const k=smooth(u/0.22);
       Object.assign(J,{x:lerp(0.85,0.05,k),y:PLAT,z:0.55,ry:-Math.PI/2+0.3,
         lean:9,brow:0.3,jaw:2,headPitch:14,walkAmt:0.8,walkDist:k*0.8,
-        hands:{R:V3(lerp(1.05,0.35,k),PLAT+0.95,0.72)},
-        handLocal:{L:V3(0.28,0.9,0.2)},curlR:0.95});
-      bucket.position.set(lerp(1.05,0.35,k),PLAT+0.49,0.72);
+        hands:{R:V3(lerp(1.05,0.58,k),PLAT+0.98,0.8)},
+        handLocal:{L:V3(0.28,0.9,0.2)},curlR:0.97});
+      bucket.position.set(lerp(1.05,0.58,k),PLAT+0.98,0.8);
       bucket.rotation.set(0,0,Math.sin(t*5)*0.05);
-      funnel.position.set(0.72,PLAT+0.35,0.85);funnel.rotation.z=0.9;}
+      funnel.position.set(0.95,PLAT+0.35,-0.62);funnel.rotation.z=0.9;}
     else if(u<0.45){const k=smooth((u-0.22)/0.23);
-      funnel.position.copy(V3(0.72,PLAT+0.35,0.85)
-        .lerp(V3(0.35,PLAT+1.28,0.72),k));
+      funnel.position.copy(V3(0.95,PLAT+0.35,-0.62)
+        .lerp(V3(0.58,PLAT+1.3,0.8),k));
       funnel.rotation.z=lerp(0.9,0,k);
-      Object.assign(J,{x:lerp(0.45,0.08,k),y:PLAT-0.35+0.35*k,z:0.5,ry:0.75,lean:24-13*k,brow:0.5,jaw:2,
-        headPitch:-8,hands:{L:funnel.position.clone().add(V3(-0.28,-0.25,0.12)),
-          R:funnel.position.clone().add(V3(0.12,-0.3,0.05))},
-        curlL:0.7,curlR:0.7});
-      bucket.position.set(0.35,PLAT+0.49,0.72);bucket.rotation.set(0,0,0);}
-    else{funnel.position.set(0.35,PLAT+1.28,0.72);funnel.rotation.z=0;
+      Object.assign(J,{x:lerp(0.72,0.22,k),y:PLAT-0.55+0.55*k,z:lerp(-0.25,0.55,k),ry:0.6,lean:30-16*k,brow:0.5,jaw:2,
+        headPitch:-8,hands:{L:funnel.position.clone().add(V3(-0.3,-0.12,0.14)),
+          R:funnel.position.clone().add(V3(0.05,-0.16,0.1))},
+        curlL:0.7,curlR:0.7,
+        feet:{L:V3(0.17,0.63-0.55*k,0.26),R:V3(-0.17,0.63-0.55*k,-0.2)}});
+      bucket.position.set(0.58,PLAT+0.49,0.8);bucket.rotation.set(0,0,0);}
+    else{funnel.position.set(0.58,PLAT+1.3,0.8);funnel.rotation.z=0;
       Object.assign(J,{x:-0.15,y:PLAT,z:0.45,ry:0.75,lean:9,brow:0.15,jaw:2,
         smile:0.75,headPitch:14,
         handLocal:{L:V3(0.3,1.28,0.34),R:V3(-0.28,0.92,0.24)},curlL:0.5});
-      bucket.position.set(0.35,PLAT+0.49,0.72);bucket.rotation.set(0,0,0);}
+      bucket.position.set(0.58,PLAT+0.49,0.8);bucket.rotation.set(0,0,0);}
     bucketWater.visible=true;
     bucketWater.position.y=lerp(-0.34,-0.2,smooth(clamp((u-0.4)/0.55,0,1)));
     const dk=(t*0.85)%1;
     drip.visible=rainAmt>0.15&&u>0.45;
-    drip.position.set(0.35,lerp(PLAT+1.12,PLAT+0.36,dk*dk),0.72);
-    if(dk>0.92&&u>0.45)splashP.burst(0.35,PLAT+0.34,0.72,(dk-0.92)*3,0.35,0.5);
+    drip.position.set(0.58,lerp(PLAT+1.14,PLAT+0.36,dk*dk),0.8);
+    if(dk>0.92&&u>0.45)splashP.burst(0.58,PLAT+0.34,0.8,(dk-0.92)*3,0.35,0.5);
   }
   if(n===11){ // tie can alarm: hands on every can, walks the string
     const tie=Math.sin(t*7);
-    Object.assign(J,{x:buildInfo.jackX,y:PLAT-0.32,z:buildInfo.jackZ,ry:0.35,
-      lean:30,brow:0.6,jaw:2,headPitch:8,twist:tie*6,
-      walkAmt:0.35,walkDist:u*3.2,
+    const crateHaul=buildInfo.phase==='crate';
+    const jy11=crateHaul?PLAT:clamp((buildInfo.handL?buildInfo.handL.y:PLAT+0.9)-1.05,
+      PLAT-0.6,PLAT-0.02);
+    Object.assign(J,{x:buildInfo.jackX,y:jy11,z:buildInfo.jackZ,ry:0.35,
+      lean:crateHaul?16:26,brow:0.6,jaw:2,headPitch:8,twist:tie*6,
       hands:buildInfo.handL?{L:buildInfo.handL,R:buildInfo.handR}:undefined,
       handLocal:buildInfo.handL?undefined:{L:V3(0.34,0.8,0.3),R:V3(-0.3,0.74,0.28)},
       curlL:0.92,curlR:0.92,
-      feet:{L:V3(0.17,0.42,0.18),R:V3(-0.17,0.42,-0.16)}});
-    bucket.position.set(0.35,PLAT+0.49,0.72);bucketWater.visible=true;bucket.rotation.set(0,0,0);
+      feet:crateHaul?{L:V3(0.17,0.085,0.24),R:V3(-0.17,0.085,-0.2)}
+        :{L:V3(0.17,PLAT-jy11+0.02,0.18),R:V3(-0.17,PLAT-jy11+0.02,-0.16)}});
+    bucket.position.set(0.58,PLAT+0.49,0.8);bucketWater.visible=true;bucket.rotation.set(0,0,0);
   }
-  if(n===12){ // pulls blanket over legs, lies down, can twitch wakes him
-    if(u<0.2){const k=smooth(u/0.2);
-      Object.assign(J,{x:lerp(-0.35,0.1,k),y:PLAT-0.34*(1-k)+0.0,z:0.45,
-        ry:0.5,lean:16,brow:0.3,jaw:2,headPitch:18,
-        roll:k*1.38,handLocal:{L:V3(0.34,0.72,0.34),
-          R:V3(-0.3,0.66,0.3)},curlL:0.8,curlR:0.8,
-        feet:{L:V3(0.17,0.42,0.35),R:V3(-0.17,0.42,0.3)}});
-      J.y=PLAT-0.3+k*0.53;}
-    else{const wake=smooth(clamp((u-0.58)/0.22,0,1))*(1-smooth(clamp((u-0.9)/0.1,0,1)));
-      Object.assign(J,sleepPose(t,{eyesClosed:1-wake,brow:wake*0.8,
-        headPitch:8-wake*13,roll:1.38-wake*0.3,y:PLAT+0.23+wake*0.09,jaw:1+wake*3}));}
-    bucket.position.set(0.35,PLAT+0.49,0.72);bucketWater.visible=true;bucket.rotation.set(0,0,0);
+  if(n===12){ // place pillow, spread blanket, SIT -> support -> LIE (contact always)
+    const sitK={x:-0.55,y:PLAT-0.42,z:0.45,ry:0.55,lean:12,roll:0,brow:0.3,
+      jaw:2,headPitch:16,headYaw:0,eyesClosed:0,
+      handLocal:{L:V3(0.4,0.55,-0.18),R:V3(-0.38,0.55,-0.15)},
+      curlL:0.5,curlR:0.5,
+      feet:{L:V3(0.18,0.5,0.42),R:V3(-0.18,0.5,0.38)}};
+    const halfK={x:-0.15,y:PLAT-0.24,z:0.45,ry:0.3,lean:8,roll:0.75,brow:0.15,
+      jaw:2,headPitch:12,headYaw:-8,eyesClosed:0.4,
+      handLocal:{L:V3(0.38,0.7,0.1),R:V3(-0.1,0.75,0.3)},
+      curlL:0.5,curlR:0.45,
+      feet:{L:V3(0.18,0.42,0.3),R:V3(-0.14,0.34,0.12)}};
+    if(u<0.16){const k=smooth(u/0.16); // kneel-place pillow + blanket
+      Object.assign(J,{x:lerp(-1.18,-0.55,k),y:PLAT-0.5,z:0.45,ry:0.4,
+        lean:30-16*k,brow:0.3,jaw:2,headPitch:20,
+        hands:{L:V3(lerp(-1.42,-0.95,k),PLAT+0.34,0.6),
+               R:V3(lerp(-1.28,-0.8,k),PLAT+0.3,0.34)},
+        curlL:0.7,curlR:0.7,
+        feet:{L:V3(0.17,0.58,0.3),R:V3(-0.17,0.58,-0.26)}});}
+    else if(u<0.34){const k=smooth((u-0.16)/0.18);
+      Object.assign(J,blendJ(sitK,halfK,k));}
+    else if(u<0.5){const k=smooth((u-0.34)/0.16);
+      Object.assign(J,blendJ(halfK,sleepPose(t,{eyesClosed:0.85}),k));}
+    else{const wake=smooth(clamp((u-0.62)/0.2,0,1))*(1-smooth(clamp((u-0.9)/0.1,0,1)));
+      Object.assign(J,blendJ(sleepPose(t,{eyesClosed:1-wake,brow:wake*0.8,
+        jaw:1+wake*3}),halfK,wake*0.75));}
+    bucket.position.set(0.58,PLAT+0.49,0.8);bucketWater.visible=true;bucket.rotation.set(0,0,0);
   }
   if(n===13){ // leopard below, ladder up, Jack watches
     const k=smooth(clamp(u/0.72,0,1));
@@ -1475,12 +1586,10 @@ function choreo(t){
       walkAmt:k>0.02&&k<0.98?1:0,headPitch:u>0.72?-26:4,
       headYaw:u>0.72?12:Math.sin(t*1.3)*14,tailAmp:1.3});
     if(u>0.8)dustP.burst(lx-0.4,0.08,0.85,-1);
-    const sit=smooth(clamp((u-0.25)/0.3,0,1));
-    Object.assign(J,{x:-0.35,y:PLAT-0.44*sit+0.0,z:0.55,ry:0.95,lean:14,brow:1,
-      jaw:4,headPitch:26,headYaw:6,
-      handLocal:{L:V3(0.32,0.72,0.36),R:V3(-0.3,0.7,0.34)},
-      feet:{L:V3(0.17,0.085+0.44*sit,0.46),R:V3(-0.17,0.085+0.44*sit,0.42)}});
-    bucket.position.set(0.35,PLAT+0.49,0.72);bucketWater.visible=true;bucket.rotation.set(0,0,0);
+    const sit=smooth(clamp(u/0.3,0,1));
+    Object.assign(J,blendJ(sleepPose(t,{eyesClosed:1-sit,brow:sit}),
+      sitPose(),sit));
+    bucket.position.set(0.58,PLAT+0.49,0.8);bucketWater.visible=true;bucket.rotation.set(0,0,0);
   }
   if(n===14){ // climb attempt, cans clang, leopard drops + runs
     let lx,ly,climb=0,wa=0,wd=0,crouch=0,pitch=0;
@@ -1503,25 +1612,53 @@ function choreo(t){
     poseLeopard(t,{x:lx,y:ly,z:lz,ry:u<0.62?Math.PI:0,walkDist:wd,
       walkAmt:wa,climb,crouch,pitch,headPitch:climb>0.4?-18:2,tailAmp:1.8});
     const startle=Math.sin(clamp((u-0.48)/0.22,0,1)*Math.PI);
-    Object.assign(J,{x:-0.35,y:PLAT+startle*0.06,z:0.55,ry:0.95,
+    const standK={x:-0.35,y:PLAT+startle*0.06,z:0.55,ry:0.95,
       lean:12-startle*9,brow:1,jaw:3+8*startle,headPitch:24-startle*10,
       handLocal:{L:V3(0.4,1.25,0.3),R:V3(-0.38,1.18,0.28)},
-      curlL:0.6,curlR:0.6,smile:u>0.82?0.85:0});
+      curlL:0.6,curlR:0.6,smile:u>0.82?0.85:0};
+    Object.assign(J,blendJ(sitPose(),standK,smooth(clamp(u/0.2,0,1))));
     if(u>0.82){J.brow=0.1;J.jaw=2;J.lean=6;}
-    bucket.position.set(0.35,PLAT+0.49,0.72);bucketWater.visible=true;bucket.rotation.set(0,0,0);
+    bucket.position.set(0.58,PLAT+0.49,0.8);bucketWater.visible=true;bucket.rotation.set(0,0,0);
   }
-  if(n===15){ // safe sleep, height is safety
-    Object.assign(J,sleepPose(t,{smile:0.45}));
-    bucket.position.set(0.35,PLAT+0.49,0.72);bucketWater.visible=true;bucket.rotation.set(0,0,0);
+  if(n===15){ // relief: sit back down and lie (continuous), safe sleep
+    const down=smooth(clamp(u/0.3,0,1));
+    const standK={x:-0.35,y:PLAT,z:0.55,ry:0.95,lean:6,brow:0.1,jaw:2,
+      smile:0.85,headPitch:14,headYaw:0,roll:0,eyesClosed:0,
+      handLocal:{L:V3(0.34,1.0,0.3),R:V3(-0.32,0.98,0.28)},
+      feet:{L:V3(0.16,0.085,0.05),R:V3(-0.16,0.085,-0.05)}};
+    const mid=blendJ(standK,sitPose({brow:0.1,smile:0.6}),smooth(clamp(down*2,0,1)));
+    Object.assign(J,down<0.5?mid:
+      blendJ(sitPose({brow:0.05,smile:0.55,eyesClosed:0.5}),
+        sleepPose(t,{smile:0.45}),smooth(clamp((down-0.5)*2,0,1))));
+    bucket.position.set(0.58,PLAT+0.49,0.8);bucketWater.visible=true;bucket.rotation.set(0,0,0);
   }
   if(n===16){ // snake hook on branch, Jack asleep unaware
     poseSnake(t,smooth(clamp(u/0.6,0,1)));
     Object.assign(J,sleepPose(t,{smile:0.3}));
-    bucket.position.set(0.35,PLAT+0.49,0.72);bucketWater.visible=true;bucket.rotation.set(0,0,0);
+    bucket.position.set(0.58,PLAT+0.49,0.8);bucketWater.visible=true;bucket.rotation.set(0,0,0);
   }
-  if(n>=4&&J.y>=PLAT-0.7){const dx=J.x-TRUNK_X,dz=(J.z??0)-TRUNK_Z;
+  if(n>=8&&J.y>=PLAT-0.7){const dx=J.x-TRUNK_X,dz=(J.z??0)-TRUNK_Z;
     const dd=Math.hypot(dx,dz);
     if(dd<0.88&&dd>0.01){J.x=TRUNK_X+dx/dd*0.88;J.z=TRUNK_Z+dz/dd*0.88;}}
+  { // rate-limit body + hand targets between sequential frames:
+    // fast montage movement, never a teleport/pop
+    const fr=Math.round(t*30);
+    const clampDelta=(cur,prev,maxStep)=>{
+      const d=cur.clone().sub(prev),l=d.length();
+      return l>maxStep?prev.clone().addScaledVector(d,maxStep/l):cur;};
+    if(prevSmooth&&fr===prevSmooth.f+1){
+      const pos=clampDelta(V3(J.x,J.y,J.z??0.15),prevSmooth.pos,99);
+      J.x=pos.x;J.y=pos.y;J.z=pos.z;
+    }
+    if(prevSmooth&&fr===prevSmooth.f+1&&prevSmooth.num){
+      for(const[fld,mx]of[['ry',0.14],['roll',0.08],['lean',5],['headYaw',7],['headPitch',7]]){
+        const cur=J[fld]||0,pr=prevSmooth.num[fld]||0;
+        J[fld]=pr+clamp(cur-pr,-mx,mx);}}
+    prevSmooth={f:fr,pos:V3(J.x,J.y,J.z??0.15),
+      num:{ry:J.ry||0,roll:J.roll||0,lean:J.lean||0,headYaw:J.headYaw||0,headPitch:J.headPitch||0},
+      hands:J.hands?{L:J.hands.L?J.hands.L.clone():null,
+        R:J.hands.R?J.hands.R.clone():null}:null};
+  }
   platGroup.position.y=PLAT-flexAmt;
   planks.forEach(pl=>{if(pl.position.y>PLAT-0.2&&n>=4)
     pl.position.y=pl.userData.final.y-flexAmt;});
@@ -1545,9 +1682,18 @@ function choreo(t){
       V3(post.userData.final.x,PLAT+2.18,post.userData.final.z))-0.16))));
   let jackCanString=9;
   if(n>=11){for(let i=0;i<canStringSegs.length;i++){
-    const seg=canStringSegs[i];if(!seg.visible)continue;
-    jackCanString=Math.min(jackCanString,
-      segDist(jackPts[1],seg.position,seg.position)-0.16);}}
+    const seg=canStringSegs[i];if(!seg.visible||!seg.userData.a)continue;
+    for(const P of[jackPts[0],jackPts[1],jackPts[2]])
+      jackCanString=Math.min(jackCanString,
+        segDist(P,seg.userData.a,seg.userData.b)-0.17);}}
+  const ropePost=(n===9&&ropeToPulley.visible&&ropeToPulley.userData.a)?
+    Math.min(...roofPosts.map(post=>segDist(
+      V3(post.userData.final.x,PLAT+1.1,post.userData.final.z),
+      ropeToPulley.userData.a,ropeToPulley.userData.b)-0.07)):9;
+  const funnelLeg=(n>=10)?Math.min(...jackPts.slice(5).map(P=>
+    P.distanceTo(funnel.position)-0.42)):9;
+  const bodyMatGap=(n===12||n===15||n===16)?
+    Math.min(jackPts[1].y,jackPts[2].y)-(PLAT+0.05)-0.17:9;
   const jackLadder=(n>=6)?Math.min(...jackPts.slice(0,3).map(P=>
     Math.hypot(P.x-LAD_X,P.z-LAD_Z)-0.3)):9;
   const jackBucket=Math.min(...jackPts.slice(0,3).map(P=>P.distanceTo(bucket.position)-0.3));
@@ -1559,12 +1705,12 @@ function choreo(t){
   const snakePlat=n===16?Math.min(...snakeSegs.map(sg=>
     Math.abs(sg.position.y-PLAT)-0.1)):9;
   const bucketStream=Math.abs(bucket.position.y-0.14)-0.34;
-  const bucketPlat=(bucket.position.x<1.3&&bucket.position.y>PLAT)?
+  const bucketPlat=(n>=4&&bucket.position.x<1.3&&bucket.position.y>PLAT)?
     bucket.position.y-PLAT-0.49:9;
   const canPost=n>=11?0.02:9;         // string tied AT posts (contact)
   audit.pairs={jackTrunk,jackPlat,jackRoofPost,jackCanString,jackLadder,
     jackBucket,leoTrunk,leoGround,snakeBranch,snakePlat,bucketStream,
-    bucketPlat,canPost};
+    bucketPlat,canPost,ropePost,funnelLeg,bodyMatGap};
   audit.clear=Object.values(audit.pairs).filter(v=>v<8);
   window.__info={n,u:+u.toFixed(3),t:+t.toFixed(2),
     gripMax:audit.grip.length?+Math.max(...audit.grip).toFixed(4):0,
@@ -1574,7 +1720,11 @@ function choreo(t){
       .map(([k,v])=>[k,+v.toFixed(3)])),detail:audit.detail};
 }
 window.totalFrames=2157;
+let lastRenderF=-99;
 window.renderFrame=function(f){
+  if(f!==lastRenderF+1&&f>0){prevSmooth=null;
+    for(let i=Math.max(0,f-45);i<f;i++)choreo(i/30);}
+  lastRenderF=f;
   const t=f/30;
   choreo(t);
   const{n,u}=lineAt(t);
@@ -1585,8 +1735,15 @@ window.renderFrame=function(f){
 };
 window.audit=function(step=3){
   let gripMax=0,footMax=0,gripFrame=-1;const worst=[];
+  let jointJumpMax=0,jointJumpFrame=-1,prevPts=null;
+  const tracked=['head','wrist.L','wrist.R','foot.L','foot.R','spine01'];
   const pairMin={};
   for(let f=0;f<2157;f+=step){choreo(f/30);
+    if(jack){const pts=tracked.map(nm=>boneWorld(jack,nm));
+      if(prevPts&&step===1){const jm=Math.max(...pts.map((P,i)=>
+        P.distanceTo(prevPts[i])));
+        if(jm>jointJumpMax){jointJumpMax=jm;jointJumpFrame=f;}}
+      prevPts=pts;}
     const g=audit.grip.length?Math.max(...audit.grip):0;
     const ft=Math.max(...audit.foot);
     if(g>0.04)worst.push([+g.toFixed(3),f]);
@@ -1617,6 +1774,8 @@ window.audit=function(step=3){
     {obj:'can 1 tie',contact:fr(11,0.0),move:fr(11,0.01)},
     {obj:'blanket spread',contact:fr(12,0.0),move:fr(12,0.01)}];
   return{gripSlipMax_m:+gripMax.toFixed(4),gripFrame,
+    jointJumpMax_m_per_frame:step===1?+jointJumpMax.toFixed(4):null,
+    jointJumpFrame,
     footTargetErrMax_m:+footMax.toFixed(4),pairMin,step,causality,
     causalityOK:causality.every(c=>c.contact<=c.move),
     worstGrip:worst.sort((a,b)=>b[0]-a[0]).slice(0,8)};
