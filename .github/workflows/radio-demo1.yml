@@ -1,0 +1,67 @@
+name: Radio Demo1 Ship Lock
+
+# the-radio-tv-shorts demo: topic 1 ship lock, ~20s 1080x1920 30fps silent
+# visual demo + water ambience. Engine bundle in projects/radio-demo1/.
+# Triggered by pushing projects/radio-demo1/trigger.json (upload LAST)
+# or manual dispatch. Release tag: render-radio-demo1-<run_number>.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'projects/radio-demo1/trigger.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Extract engine bundle
+        run: |
+          tar -xzf projects/radio-demo1/bundle.tar.gz -C projects/radio-demo1
+          ls projects/radio-demo1/engine
+          test -f projects/radio-demo1/engine/package.json
+          test -f projects/radio-demo1/engine/src/shorts/proof7/demo1.tsx
+          test -f projects/radio-demo1/engine/public/water.mp3
+      - name: Install engine packages
+        working-directory: projects/radio-demo1/engine
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        working-directory: projects/radio-demo1/engine
+        run: npx tsc --noEmit -p .
+      - name: Ensure Remotion headless Chrome
+        working-directory: projects/radio-demo1/engine
+        run: npx remotion browser ensure
+      - name: Render Demo1 MP4 (600 frames, swangle)
+        working-directory: projects/radio-demo1/engine
+        run: |
+          mkdir -p out
+          npx remotion render Demo1 out/demo1-ship-lock.mp4 --gl=swangle --codec=h264 --crf=18
+          ls -lh out
+      - name: Render 6 beat stills
+        working-directory: projects/radio-demo1/engine
+        run: |
+          for f in 65 165 260 360 450 545; do
+            echo "=== still frame $f ==="
+            npx remotion still Demo1 "out/still-$f.png" --frame=$f --gl=swangle
+          done
+          ls -lh out
+      - name: Zip + Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd projects/radio-demo1/engine/out
+          zip -r ../radio-demo1.zip demo1-ship-lock.mp4 still-65.png still-165.png still-260.png still-360.png still-450.png still-545.png
+          cd ..
+          sha256sum radio-demo1.zip
+          ls -lh radio-demo1.zip
+          TAG="render-radio-demo1-${{ github.run_number }}"
+          gh release create "$TAG" radio-demo1.zip --title "Radio Demo1 Ship Lock (run ${{ github.run_number }})" --notes "Ship lock demo, 600 frames 1080x1920 30fps, water ambience, 6 beat stills."
