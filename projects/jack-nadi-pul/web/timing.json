@@ -1,0 +1,92 @@
+{
+ "fps": 30,
+ "lines": [
+  {
+   "n": 1,
+   "start": 0,
+   "end": 4.695
+  },
+  {
+   "n": 2,
+   "start": 5.224,
+   "end": 9.64
+  },
+  {
+   "n": 3,
+   "start": 10.298,
+   "end": 14.752
+  },
+  {
+   "n": 4,
+   "start": 15.344,
+   "end": 17.826
+  },
+  {
+   "n": 5,
+   "start": 18.347,
+   "end": 20.726
+  },
+  {
+   "n": 6,
+   "start": 21.366,
+   "end": 25.855
+  },
+  {
+   "n": 7,
+   "start": 26.529,
+   "end": 29.694
+  },
+  {
+   "n": 8,
+   "start": 30.345,
+   "end": 34.216
+  },
+  {
+   "n": 9,
+   "start": 34.94,
+   "end": 37.363
+  },
+  {
+   "n": 10,
+   "start": 38.105,
+   "end": 43.273
+  },
+  {
+   "n": 11,
+   "start": 43.873,
+   "end": 48.597
+  },
+  {
+   "n": 12,
+   "start": 49.063,
+   "end": 50.802
+  },
+  {
+   "n": 13,
+   "start": 51.396,
+   "end": 55.632
+  },
+  {
+   "n": 14,
+   "start": 56.197,
+   "end": 59.113
+  },
+  {
+   "n": 15,
+   "start": 59.669,
+   "end": 63.691
+  },
+  {
+   "n": 16,
+   "start": 64.355,
+   "end": 68.607
+  }
+ ],
+ "note": "Silence detection on S1 stem; internal sentence pauses merged. 30fps native.",
+ "tail_s": 0.6,
+ "total_duration_s": 69.207,
+ "total_frames": 2077,
+ "voice": "S1 (Muse TTS, Casper base / Confident Trumpet, Hindi, speed 118)",
+ "voice_duration_s": 68.607,
+ "voice_file": "audio/voice_s1.mp3"
+}
