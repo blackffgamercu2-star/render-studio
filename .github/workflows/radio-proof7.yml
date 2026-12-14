@@ -1,0 +1,69 @@
+name: Radio Proof7 Frames
+
+# the-radio-tv-shorts: 7 real coded hero proof frames (Proof1..Proof7,
+# frame 45 of 90, 1080x1920, semi-real PBR kit). Source engine lives in
+# projects/radio-proof7/engine (trimmed foziscribe engine, no audio assets).
+# Triggered by pushing projects/radio-proof7/trigger.json (upload it LAST)
+# or manual dispatch. Release tag: render-radio-proof7-<run_number>.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'projects/radio-proof7/trigger.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Extract engine bundle
+        run: |
+          tar -xzf projects/radio-proof7/bundle.tar.gz -C projects/radio-proof7
+          ls projects/radio-proof7/engine
+      - name: Verify engine structure
+        run: |
+          test -f projects/radio-proof7/engine/package.json
+          test -f projects/radio-proof7/engine/package-lock.json
+          test -f projects/radio-proof7/engine/src/Root.tsx
+          test -f projects/radio-proof7/engine/src/shorts/proof7/common.tsx
+          test -f projects/radio-proof7/engine/src/shorts/proof7/scenesA.tsx
+          test -f projects/radio-proof7/engine/src/shorts/proof7/scenesB.tsx
+          ls projects/radio-proof7/engine/src/shorts/proof7
+      - name: Install engine packages
+        working-directory: projects/radio-proof7/engine
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        working-directory: projects/radio-proof7/engine
+        run: npx tsc --noEmit -p .
+      - name: Ensure Remotion headless Chrome
+        working-directory: projects/radio-proof7/engine
+        run: npx remotion browser ensure
+      - name: Render 7 proof stills (frame 45, swangle)
+        working-directory: projects/radio-proof7/engine
+        run: |
+          mkdir -p out
+          for n in 1 2 3 4 5 6 7; do
+            echo "=== Proof$n ==="
+            npx remotion still "Proof$n" "out/proof-$n.png" --frame=45 --gl=swangle
+          done
+          ls -lh out
+      - name: Zip + Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd projects/radio-proof7/engine/out
+          zip -r ../radio-proof7-frames.zip proof-1.png proof-2.png proof-3.png proof-4.png proof-5.png proof-6.png proof-7.png
+          cd ..
+          sha256sum radio-proof7-frames.zip
+          ls -lh radio-proof7-frames.zip
+          TAG="render-radio-proof7-${{ github.run_number }}"
+          gh release create "$TAG" radio-proof7-frames.zip --title "Radio Proof7 Frames (run ${{ github.run_number }})" --notes "7 real coded proof frames, Proof1..Proof7 frame 45, 1080x1920, semi-real PBR kit."
