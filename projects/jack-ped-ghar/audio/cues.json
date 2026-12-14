@@ -1,0 +1,146 @@
+[
+ {
+  "t": 0,
+  "cue": "stream bed"
+ },
+ {
+  "t": 0.0,
+  "cue": "music pad"
+ },
+ {
+  "t": 0.451,
+  "cue": "bird dusk"
+ },
+ {
+  "t": 6.252,
+  "cue": "bush rustle eyes"
+ },
+ {
+  "t": 8.39,
+  "cue": "far animal"
+ },
+ {
+  "t": 10.888,
+  "cue": "platform build"
+ },
+ {
+  "t": 15.507,
+  "cue": "tie planks"
+ },
+ {
+  "t": 18.683,
+  "cue": "flex bounce test"
+ },
+ {
+  "t": 20.186,
+  "cue": "leaf roof layers"
+ },
+ {
+  "t": 21.862,
+  "cue": "rain roof runoff"
+ },
+ {
+  "t": 22.215,
+  "cue": "far thunder"
+ },
+ {
+  "t": 24.485,
+  "cue": "ladder unroll"
+ },
+ {
+  "t": 25.525,
+  "cue": "ladder climb creak"
+ },
+ {
+  "t": 26.0,
+  "cue": "crickets night"
+ },
+ {
+  "t": 28.374,
+  "cue": "haul ladder up"
+ },
+ {
+  "t": 36.554,
+  "cue": "pulley squeak down"
+ },
+ {
+  "t": 38.484,
+  "cue": "bucket dip splash"
+ },
+ {
+  "t": 39.127,
+  "cue": "bucket lift drip"
+ },
+ {
+  "t": 39.342,
+  "cue": "pulley squeak up"
+ },
+ {
+  "t": 41.486,
+  "cue": "bucket lands platform"
+ },
+ {
+  "t": 41.783,
+  "cue": "rain leaf funnel"
+ },
+ {
+  "t": 42.115,
+  "cue": "drip into bucket"
+ },
+ {
+  "t": 46.117,
+  "cue": "tie cans"
+ },
+ {
+  "t": 51.728,
+  "cue": "can twitch wake"
+ },
+ {
+  "t": 53.5,
+  "cue": "tension drone L13"
+ },
+ {
+  "t": 53.659,
+  "cue": "leopard steps"
+ },
+ {
+  "t": 56.524,
+  "cue": "leopard growl below"
+ },
+ {
+  "t": 57.504,
+  "cue": "tension drone L14"
+ },
+ {
+  "t": 57.816,
+  "cue": "claw scrape trunk"
+ },
+ {
+  "t": 60.0,
+  "cue": "CANS CLANG alarm"
+ },
+ {
+  "t": 60.104,
+  "cue": "leopard startle"
+ },
+ {
+  "t": 60.936,
+  "cue": "leopard drop landing"
+ },
+ {
+  "t": 61.352,
+  "cue": "leopard runs off"
+ },
+ {
+  "t": 63.099,
+  "cue": "calm night"
+ },
+ {
+  "t": 67.805,
+  "cue": "snake slither leaves"
+ },
+ {
+  "t": 71.026,
+  "cue": "hook sting"
+ }
+]
