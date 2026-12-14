@@ -47,7 +47,7 @@ jobs:
           START=$(( ${{ matrix.chunk }} * 100 ))
           END=$(( START + 99 ))
           echo "frames $START-$END"
-          npx remotion render Demo1 "out/chunk-${{ matrix.chunk }}.mp4" --frames=$START-$END --gl=swangle --codec=h264 --crf=18 --concurrency=2
+          npx remotion render Demo1 "out/chunk-${{ matrix.chunk }}.mp4" --frames=$START-$END --gl=swangle --codec=h264 --crf=18 --concurrency=2 --timeout=120000
           ls -lh out
       - uses: actions/upload-artifact@v4
         with:
@@ -65,6 +65,8 @@ jobs:
           pattern: demo1-chunk-*
           path: chunks
           merge-multiple: true
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Merge chunks + stills
         run: |
           ls -lh chunks
