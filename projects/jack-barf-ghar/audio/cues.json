@@ -1,0 +1,314 @@
+[
+ {
+  "t": 0,
+  "cue": "wind storm bed"
+ },
+ {
+  "t": 2.373,
+  "cue": "jumpcut whoosh L1"
+ },
+ {
+  "t": 4.745,
+  "cue": "jumpcut whoosh L1"
+ },
+ {
+  "t": 9.634,
+  "cue": "jumpcut whoosh L2"
+ },
+ {
+  "t": 7.118,
+  "cue": "cut whoosh L2"
+ },
+ {
+  "t": 14.099,
+  "cue": "jumpcut whoosh L3"
+ },
+ {
+  "t": 12.151,
+  "cue": "cut whoosh L3"
+ },
+ {
+  "t": 18.041,
+  "cue": "jumpcut whoosh L4"
+ },
+ {
+  "t": 20.034,
+  "cue": "jumpcut whoosh L4"
+ },
+ {
+  "t": 16.048,
+  "cue": "cut whoosh L4"
+ },
+ {
+  "t": 24.569,
+  "cue": "jumpcut whoosh L5"
+ },
+ {
+  "t": 22.027,
+  "cue": "cut whoosh L5"
+ },
+ {
+  "t": 29.575,
+  "cue": "jumpcut whoosh L6"
+ },
+ {
+  "t": 27.11,
+  "cue": "cut whoosh L6"
+ },
+ {
+  "t": 34.459,
+  "cue": "jumpcut whoosh L7"
+ },
+ {
+  "t": 32.04,
+  "cue": "cut whoosh L7"
+ },
+ {
+  "t": 39.359,
+  "cue": "jumpcut whoosh L8"
+ },
+ {
+  "t": 36.878,
+  "cue": "cut whoosh L8"
+ },
+ {
+  "t": 43.972,
+  "cue": "jumpcut whoosh L9"
+ },
+ {
+  "t": 41.84,
+  "cue": "cut whoosh L9"
+ },
+ {
+  "t": 48.459,
+  "cue": "jumpcut whoosh L10"
+ },
+ {
+  "t": 46.105,
+  "cue": "cut whoosh L10"
+ },
+ {
+  "t": 53.15,
+  "cue": "jumpcut whoosh L11"
+ },
+ {
+  "t": 50.814,
+  "cue": "cut whoosh L11"
+ },
+ {
+  "t": 57.884,
+  "cue": "jumpcut whoosh L12"
+ },
+ {
+  "t": 55.486,
+  "cue": "cut whoosh L12"
+ },
+ {
+  "t": 62.561,
+  "cue": "jumpcut whoosh L13"
+ },
+ {
+  "t": 60.282,
+  "cue": "cut whoosh L13"
+ },
+ {
+  "t": 66.907,
+  "cue": "jumpcut whoosh L14"
+ },
+ {
+  "t": 64.841,
+  "cue": "cut whoosh L14"
+ },
+ {
+  "t": 70.869,
+  "cue": "jumpcut whoosh L15"
+ },
+ {
+  "t": 68.974,
+  "cue": "cut whoosh L15"
+ },
+ {
+  "t": 75.205,
+  "cue": "jumpcut whoosh L16"
+ },
+ {
+  "t": 72.763,
+  "cue": "cut whoosh L16"
+ },
+ {
+  "t": 1.068,
+  "cue": "snow crunch step"
+ },
+ {
+  "t": 2.491,
+  "cue": "snow crunch step"
+ },
+ {
+  "t": 3.915,
+  "cue": "snow crunch step"
+ },
+ {
+  "t": 5.338,
+  "cue": "snow crunch step"
+ },
+ {
+  "t": 8.628,
+  "cue": "wolf distant growl"
+ },
+ {
+  "t": 12.541,
+  "cue": "saw stroke"
+ },
+ {
+  "t": 13.32,
+  "cue": "saw stroke"
+ },
+ {
+  "t": 14.099,
+  "cue": "saw stroke"
+ },
+ {
+  "t": 14.879,
+  "cue": "saw stroke"
+ },
+ {
+  "t": 15.58,
+  "cue": "block separates thud"
+ },
+ {
+  "t": 17.244,
+  "cue": "block place thunk"
+ },
+ {
+  "t": 19.038,
+  "cue": "block place thunk"
+ },
+ {
+  "t": 20.831,
+  "cue": "block place thunk"
+ },
+ {
+  "t": 24.314,
+  "cue": "keystone strain creak"
+ },
+ {
+  "t": 25.992,
+  "cue": "dome closed thud"
+ },
+ {
+  "t": 27.849,
+  "cue": "tunnel dig scoop"
+ },
+ {
+  "t": 28.835,
+  "cue": "tunnel dig scoop"
+ },
+ {
+  "t": 29.822,
+  "cue": "tunnel dig scoop"
+ },
+ {
+  "t": 34.072,
+  "cue": "lamp strike"
+ },
+ {
+  "t": 34.459,
+  "cue": "lamp glow tone"
+ },
+ {
+  "t": 38.367,
+  "cue": "ice glaze tickle"
+ },
+ {
+  "t": 39.855,
+  "cue": "ice glaze tickle"
+ },
+ {
+  "t": 44.186,
+  "cue": "vent plug pop"
+ },
+ {
+  "t": 44.484,
+  "cue": "air rush vent"
+ },
+ {
+  "t": 47.047,
+  "cue": "platform snow pat"
+ },
+ {
+  "t": 48.224,
+  "cue": "platform snow pat"
+ },
+ {
+  "t": 51.982,
+  "cue": "wolf growl night"
+ },
+ {
+  "t": 53.384,
+  "cue": "wolf dig scrape"
+ },
+ {
+  "t": 54.084,
+  "cue": "wolf dig scrape"
+ },
+ {
+  "t": 54.785,
+  "cue": "wolf dig scrape"
+ },
+ {
+  "t": 56.685,
+  "cue": "plug block drag"
+ },
+ {
+  "t": 58.124,
+  "cue": "plug block drag"
+ },
+ {
+  "t": 59.323,
+  "cue": "plug seal thud"
+ },
+ {
+  "t": 61.65,
+  "cue": "wolf leaves growl"
+ },
+ {
+  "t": 62.561,
+  "cue": "wolf paw steps"
+ },
+ {
+  "t": 63.245,
+  "cue": "wolf paw steps"
+ },
+ {
+  "t": 63.929,
+  "cue": "wolf paw steps"
+ },
+ {
+  "t": 66.081,
+  "cue": "morning bird faint"
+ },
+ {
+  "t": 67.114,
+  "cue": "morning bird faint"
+ },
+ {
+  "t": 68.147,
+  "cue": "morning bird faint"
+ },
+ {
+  "t": 69.732,
+  "cue": "crawl out crunch"
+ },
+ {
+  "t": 70.49,
+  "cue": "crawl out crunch"
+ },
+ {
+  "t": 75.205,
+  "cue": "footprint reveal thud"
+ },
+ {
+  "t": 76.67,
+  "cue": "hook sting"
+ }
+]
