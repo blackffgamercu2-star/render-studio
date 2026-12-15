@@ -1,0 +1,325 @@
+name: boston-barf-film
+# Boston se Calcutta Barf — FULL FILM render (BostonBarfFilm, 1080x1920,
+# 30fps, 2514 frames = 83.800s picture; final audio m4a 83.777s).
+#
+# Design: 6 parallel chunk jobs x 419 frames tile [0,2514) exactly, plus a
+# parallel contact-sheet stills job (13 beat frames, half size) that does NOT
+# block the finish job. Finish job verifies every chunk's frame count,
+# concats (stream copy preferred), muxes the pre-mastered m4a WITHOUT
+# re-loudnorm (stem already -13.98 LUFS; render-studio finish loudnorm lands
+# low at -15.3..-15.8, so it is deliberately avoided here), measures the
+# final loudnorm input_i/TP and applies a single gain correction ONLY if
+# outside -14 +/-0.5 LUFS or TP > -1 dBTP. QC numbers land in QC.txt.
+#
+# Proven steps copied from boston-barf.yml (blackff stills runs SUCCESS,
+# ~1m30s for 2 stills incl. npm ci + tsc + Chromium install): bundle tar top
+# level rick-clips/, Playwright Chromium layered install, explicit
+# --browser-executable, --gl=swangle.
+# Concurrency: stills used 1; film chunks use 2. Setup dominates the stills
+# run, so per-frame cost is not directly measurable from it; assuming
+# 1-6 s/frame single-tab swangle at 1080x1920, a 419-frame chunk at
+# concurrency 2 lands ~4-21 min + ~2 min setup. Runner is 4 vCPU / 16 GB:
+# two software-WebGL tabs are safe, four risk OOM / context loss. If a chunk
+# OOMs, the ONE documented retry is concurrency 1 (see STAGING.md).
+#
+# Upload order (browser web UI only — this line is browser-upload-only, never
+# git push / connector): commit THIS file to .github/workflows/boston-barf-film.yml,
+# DISABLE boston-barf-film, replace boston-barf-bundle.tar.gz at repo root
+# (new film bundle, m4a inside, no wav), pass the upload-completeness gate,
+# ENABLE, then Run workflow once and read back final status same session.
+# Route: blackffgamercu2-star first (proven). gustuplode run #1 queued
+# backstop stays untouched. Do NOT route to samid909090 until a test run
+# proves its Actions works (last proven startup-fail 2026-12-15).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chunk:
+    name: chunk-${{ matrix.n }} [${{ matrix.start }},${{ matrix.end }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: 0, start: 0,    end: 419 }
+          - { n: 1, start: 419,  end: 838 }
+          - { n: 2, start: 838,  end: 1257 }
+          - { n: 3, start: 1257, end: 1676 }
+          - { n: 4, start: 1676, end: 2095 }
+          - { n: 5, start: 2095, end: 2514 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project bundle (gate)
+        run: |
+          test -f boston-barf-bundle.tar.gz || { echo "ERROR: boston-barf-bundle.tar.gz missing at repo root"; exit 1; }
+          tar xzf boston-barf-bundle.tar.gz
+          ls rick-clips/ rick-clips/src/shorts/boston-barf/ rick-clips/public/
+          test -f rick-clips/package.json || { echo "ERROR: rick-clips/package.json missing — bundle structure wrong"; exit 1; }
+          test -f rick-clips/src/shorts/boston-barf/BostonBarfFilm.tsx || { echo "ERROR: BostonBarfFilm.tsx missing — old proof bundle uploaded?"; exit 1; }
+          test -f rick-clips/public/boston-barf-final-audio.m4a || { echo "ERROR: public/boston-barf-final-audio.m4a missing — old proof bundle uploaded?"; exit 1; }
+          test ! -f rick-clips/public/boston-barf-final-audio.wav || { echo "ERROR: wav inside bundle — must be m4a only"; exit 1; }
+          echo "BUNDLE OK"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install studio deps
+        working-directory: rick-clips
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck (must pass before any render)
+        working-directory: rick-clips
+        run: npx tsc --noEmit
+      - name: Install Chromium + system deps (Playwright; layered, retried — proven pattern)
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            if npx -y playwright@1.49.1 install --with-deps chromium; then ok=1; break; fi
+            echo "with-deps attempt $i failed - retrying in 20s"; sleep 20
+          done
+          if [ "$ok" != "1" ]; then
+            echo "Fallback: browser-only install, deps separately (best effort)"
+            npx -y playwright@1.49.1 install chromium
+            sudo apt-get update -y || true
+            npx -y playwright@1.49.1 install-deps chromium || true
+          fi
+          ls -la ~/.cache/ms-playwright/ || true
+      - name: Render chunk frames
+        working-directory: rick-clips
+        env:
+          CHUNK_N: ${{ matrix.n }}
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
+        run: |
+          CHROME=$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux/chrome | head -1)
+          test -n "$CHROME" || { echo "ERROR: Playwright Chromium not found"; exit 1; }
+          echo "CHROME=$CHROME"
+          mkdir -p out
+          END_INCL=$((END - 1))
+          echo "Rendering BostonBarfFilm frames $START-$END_INCL (chunk $CHUNK_N, $((END - START)) frames)"
+          npx remotion render src/index.ts BostonBarfFilm "out/boston-barf-chunk-$CHUNK_N.mp4" \
+            --frames=$START-$END_INCL --codec=h264 --crf=17 --x264-preset=fast \
+            --gl=swangle --concurrency=2 --timeout=480000 --muted \
+            --browser-executable=$CHROME
+          test -s "out/boston-barf-chunk-$CHUNK_N.mp4" || { echo "ERROR: chunk mp4 missing/empty"; exit 1; }
+          ls -la "out/boston-barf-chunk-$CHUNK_N.mp4"
+      - name: Verify chunk frame count (gate)
+        working-directory: rick-clips
+        env:
+          CHUNK_N: ${{ matrix.n }}
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
+        run: |
+          command -v ffprobe >/dev/null || { sudo apt-get update -y && sudo apt-get install -y ffmpeg; }
+          EXPECT=$((END - START))
+          GOT=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "out/boston-barf-chunk-$CHUNK_N.mp4")
+          echo "chunk $CHUNK_N frames: got=$GOT expect=$EXPECT"
+          test "$GOT" = "$EXPECT" || { echo "ERROR: chunk $CHUNK_N frame count mismatch"; exit 1; }
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,pix_fmt -of default=noprint_wrappers=1 "out/boston-barf-chunk-$CHUNK_N.mp4"
+          echo "CHUNK $CHUNK_N OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boston-barf-chunk-${{ matrix.n }}
+          path: rick-clips/out/boston-barf-chunk-${{ matrix.n }}.mp4
+          if-no-files-found: error
+          retention-days: 7
+
+  contact-sheet:
+    name: contact-sheet (13 beat stills, half size)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project bundle (gate)
+        run: |
+          test -f boston-barf-bundle.tar.gz || { echo "ERROR: boston-barf-bundle.tar.gz missing at repo root"; exit 1; }
+          tar xzf boston-barf-bundle.tar.gz
+          test -f rick-clips/src/shorts/boston-barf/BostonBarfFilm.tsx || { echo "ERROR: BostonBarfFilm.tsx missing — old proof bundle uploaded?"; exit 1; }
+          echo "BUNDLE OK"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install studio deps
+        working-directory: rick-clips
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck (must pass before any render)
+        working-directory: rick-clips
+        run: npx tsc --noEmit
+      - name: Install Chromium + system deps (Playwright; layered, retried — proven pattern)
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            if npx -y playwright@1.49.1 install --with-deps chromium; then ok=1; break; fi
+            echo "with-deps attempt $i failed - retrying in 20s"; sleep 20
+          done
+          if [ "$ok" != "1" ]; then
+            echo "Fallback: browser-only install, deps separately (best effort)"
+            npx -y playwright@1.49.1 install chromium
+            sudo apt-get update -y || true
+            npx -y playwright@1.49.1 install-deps chromium || true
+          fi
+          ls -la ~/.cache/ms-playwright/ || true
+      - name: Render 13 beat stills (540x960) + contact sheet
+        working-directory: rick-clips
+        run: |
+          CHROME=$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux/chrome | head -1)
+          test -n "$CHROME" || { echo "ERROR: Playwright Chromium not found"; exit 1; }
+          command -v ffmpeg >/dev/null || { sudo apt-get update -y && sudo apt-get install -y ffmpeg; }
+          mkdir -p out/stills out/labelled
+          for F in 45 200 330 480 660 900 1110 1330 1560 1790 2020 2280 2450; do
+            PAD=$(printf '%05d' "$F")
+            npx remotion still src/index.ts BostonBarfFilm "out/stills/f$PAD.jpg" \
+              --frame=$F --scale=0.5 --gl=swangle --timeout=480000 --concurrency=1 \
+              --browser-executable=$CHROME
+            test -s "out/stills/f$PAD.jpg" || { echo "ERROR: still f$F missing/empty"; exit 1; }
+            echo "still f$F OK"
+          done
+          ls -la out/stills/
+          # Burn frame number into a copy for the sheet; plain copy if drawtext/font unavailable.
+          for IMG in out/stills/f*.jpg; do
+            BASE=$(basename "$IMG" .jpg)
+            ffmpeg -v error -y -i "$IMG" -vf "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='$BASE':x=12:y=12:fontsize=40:fontcolor=white:borderw=4:bordercolor=black" "out/labelled/$BASE.jpg" \
+              || cp "$IMG" "out/labelled/$BASE.jpg"
+          done
+          # 13 stills, row-major in frame order, 5x3 grid (last 2 cells black pad).
+          ffmpeg -v error -y -framerate 1 -pattern_type glob -i 'out/labelled/f*.jpg' \
+            -vf "scale=270:480,tile=5x3:margin=8:padding=8" -frames:v 1 out/boston-barf-contact-sheet.jpg
+          test -s out/boston-barf-contact-sheet.jpg || { echo "ERROR: contact sheet missing/empty"; exit 1; }
+          ls -la out/boston-barf-contact-sheet.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boston-barf-contact-sheet
+          path: |
+            rick-clips/out/boston-barf-contact-sheet.jpg
+            rick-clips/out/stills/
+          if-no-files-found: error
+          retention-days: 7
+
+  finish:
+    name: finish (concat + mux + QC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: chunk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract final audio from bundle (gate)
+        run: |
+          test -f boston-barf-bundle.tar.gz || { echo "ERROR: boston-barf-bundle.tar.gz missing at repo root"; exit 1; }
+          tar xzf boston-barf-bundle.tar.gz rick-clips/public/boston-barf-final-audio.m4a
+          test -s rick-clips/public/boston-barf-final-audio.m4a || { echo "ERROR: m4a missing in bundle — old proof bundle uploaded?"; exit 1; }
+          ls -la rick-clips/public/boston-barf-final-audio.m4a
+          echo "AUDIO OK"
+      - name: Ensure ffmpeg/ffprobe
+        run: |
+          command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || { sudo apt-get update -y && sudo apt-get install -y ffmpeg; }
+          ffmpeg -version | head -1
+          ffprobe -version | head -1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: boston-barf-chunk-*
+          path: chunks
+          merge-multiple: true
+      - name: Verify chunks, concat, mux, loudness gate, QC
+        run: |
+          set -e
+          mkdir -p final
+          QC=final/QC.txt
+          : > "$QC"
+          echo "Boston se Calcutta Barf — BostonBarfFilm finish QC" | tee -a "$QC"
+          echo "Expected: 1080x1920, 30fps, 2514 frames, picture 83.800s, audio 83.777s" | tee -a "$QC"
+          ls -la chunks/ | tee -a "$QC"
+          TOTAL=0
+          : > concat-list.txt
+          for N in 0 1 2 3 4 5; do
+            F="chunks/boston-barf-chunk-$N.mp4"
+            test -s "$F" || { echo "ERROR: $F missing/empty" | tee -a "$QC"; exit 1; }
+            GOT=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "$F")
+            echo "chunk $N frames=$GOT expect=419" | tee -a "$QC"
+            test "$GOT" = "419" || { echo "ERROR: chunk $N frame count mismatch" | tee -a "$QC"; exit 1; }
+            TOTAL=$((TOTAL + GOT))
+            echo "file '$PWD/$F'" >> concat-list.txt
+          done
+          echo "total chunk frames=$TOTAL expect=2514" | tee -a "$QC"
+          test "$TOTAL" = "2514" || { echo "ERROR: total frame count mismatch" | tee -a "$QC"; exit 1; }
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,pix_fmt -of default=noprint_wrappers=1 chunks/boston-barf-chunk-0.mp4 | tee -a "$QC"
+          # Concat: stream copy preferred (identical codec params across chunks).
+          CONCAT_METHOD="stream-copy"
+          ffmpeg -v error -y -f concat -safe 0 -i concat-list.txt -c copy picture.mp4 || CONCAT_METHOD="copy-failed"
+          if [ "$CONCAT_METHOD" = "stream-copy" ]; then
+            PF=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 picture.mp4)
+            echo "concat copy picture frames=$PF" | tee -a "$QC"
+            test "$PF" = "2514" || CONCAT_METHOD="copy-count-mismatch"
+          fi
+          if [ "$CONCAT_METHOD" != "stream-copy" ]; then
+            echo "WARN: concat stream copy unusable ($CONCAT_METHOD) — re-encoding picture crf17" | tee -a "$QC"
+            ffmpeg -v error -y -f concat -safe 0 -i concat-list.txt \
+              -c:v libx264 -crf 17 -preset medium -pix_fmt yuv420p -r 30 -an picture.mp4
+            PF=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 picture.mp4)
+            echo "concat re-encode picture frames=$PF" | tee -a "$QC"
+            test "$PF" = "2514" || { echo "ERROR: re-encoded picture frame count mismatch" | tee -a "$QC"; exit 1; }
+            CONCAT_METHOD="re-encode-crf17"
+          fi
+          echo "concat method: $CONCAT_METHOD" | tee -a "$QC"
+          # Mux pre-mastered audio, NO loudnorm. No -shortest: picture is
+          # 83.800s, audio 83.777s; keeping all 2514 frames matters more
+          # than the 23ms silent tail.
+          ffmpeg -v error -y -i picture.mp4 -i rick-clips/public/boston-barf-final-audio.m4a \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a copy -movflags +faststart \
+            final/Boston-se-Calcutta-Barf.mp4
+          test -s final/Boston-se-Calcutta-Barf.mp4 || { echo "ERROR: final mp4 missing/empty" | tee -a "$QC"; exit 1; }
+          # Loudness measure (loudnorm analysis only, no processing yet).
+          measure() {
+            ffmpeg -nostats -i "$1" -vn -af loudnorm=I=-14:TP=-1:LRA=11:print_format=json -f null - 2>&1 \
+              | python3 -c "import sys,json,re; s=sys.stdin.read(); m=re.findall(r'\{[^{}]*\"input_i\"[^{}]*\}', s, re.S); d=json.loads(m[-1]); print(d['input_i'], d['input_tp'])"
+          }
+          read INPUT_I INPUT_TP <<EOF
+          $(measure final/Boston-se-Calcutta-Barf.mp4)
+          EOF
+          echo "loudness before correction: input_i=$INPUT_I LUFS input_tp=$INPUT_TP dBTP (target -14 +/-0.5, TP <= -1)" | tee -a "$QC"
+          GAIN=$(python3 -c "
+          i=float('$INPUT_I'); tp=float('$INPUT_TP')
+          if -14.5 <= i <= -13.5 and tp <= -1.0:
+              print('0')
+          else:
+              g=min(-14.0 - i, -1.0 - tp)
+              print(f'{g:.2f}')
+          ")
+          if [ "$GAIN" != "0" ]; then
+            echo "loudness outside tolerance — applying single gain correction ${GAIN} dB, audio re-encode aac 192k" | tee -a "$QC"
+            ffmpeg -v error -y -i final/Boston-se-Calcutta-Barf.mp4 \
+              -map 0:v:0 -map 0:a:0 -c:v copy -af "volume=${GAIN}dB" -c:a aac -b:a 192k \
+              -movflags +faststart final-corrected.mp4
+            mv final-corrected.mp4 final/Boston-se-Calcutta-Barf.mp4
+          else
+            echo "loudness within tolerance — audio kept bit-exact (aac copy), no correction" | tee -a "$QC"
+          fi
+          read FINAL_I FINAL_TP <<EOF
+          $(measure final/Boston-se-Calcutta-Barf.mp4)
+          EOF
+          echo "loudness final: input_i=$FINAL_I LUFS input_tp=$FINAL_TP dBTP" | tee -a "$QC"
+          # Final verification.
+          echo "--- final ffprobe ---" | tee -a "$QC"
+          ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,r_frame_rate,pix_fmt -show_entries format=duration,size -of default=noprint_wrappers=1 final/Boston-se-Calcutta-Barf.mp4 | tee -a "$QC"
+          FF=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 final/Boston-se-Calcutta-Barf.mp4)
+          echo "final video frames=$FF expect=2514" | tee -a "$QC"
+          test "$FF" = "2514" || { echo "ERROR: final frame count mismatch" | tee -a "$QC"; exit 1; }
+          # Black-frame scan: full-file blackdetect, segments >=0.5s at
+          # pix_th=0.10. Report-only (dark jail/night beats may legitimately
+          # appear); eye-check decides.
+          echo "--- blackdetect (d>=0.5s, pix_th=0.10, report-only) ---" | tee -a "$QC"
+          ffmpeg -nostats -i final/Boston-se-Calcutta-Barf.mp4 -vf "blackdetect=d=0.5:pix_th=0.10" -an -f null - 2>&1 \
+            | grep -E "black_start|black_end" >> "$QC" || echo "no black segments >=0.5s" >> "$QC"
+          sha256sum final/Boston-se-Calcutta-Barf.mp4 | tee -a "$QC"
+          ls -la final/ | tee -a "$QC"
+          echo "FINISH OK" | tee -a "$QC"
+          cat "$QC"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boston-barf-film-final
+          path: |
+            final/Boston-se-Calcutta-Barf.mp4
+            final/QC.txt
+          if-no-files-found: error
+          retention-days: 7
