@@ -1,0 +1,65 @@
+name: boston-barf-stills
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project bundle
+        run: |
+          test -f boston-barf-bundle.tar.gz || { echo "ERROR: boston-barf-bundle.tar.gz missing at repo root"; exit 1; }
+          tar xzf boston-barf-bundle.tar.gz
+          ls rick-clips/ rick-clips/src/ rick-clips/src/shorts/boston-barf/
+          test -f rick-clips/package.json
+          test -f rick-clips/src/shorts/boston-barf/BostonBarfProof.tsx
+          echo "BUNDLE OK"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install studio deps
+        working-directory: rick-clips
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck (must pass before any render)
+        working-directory: rick-clips
+        run: npx tsc --noEmit
+      - name: Install Chromium + system deps (Playwright; layered, retried)
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            if npx -y playwright@1.49.1 install --with-deps chromium; then ok=1; break; fi
+            echo "with-deps attempt $i failed - retrying in 20s"; sleep 20
+          done
+          if [ "$ok" != "1" ]; then
+            echo "Fallback: browser-only install, deps separately (best effort)"
+            npx -y playwright@1.49.1 install chromium
+            sudo apt-get update -y || true
+            npx -y playwright@1.49.1 install-deps chromium || true
+          fi
+          ls -la ~/.cache/ms-playwright/ || true
+      - name: Proof still half size (frame 15, 540x960)
+        working-directory: rick-clips
+        run: |
+          CHROME=$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux/chrome | head -1)
+          echo "CHROME=$CHROME"
+          mkdir -p out
+          npx remotion still src/index.ts BostonBarfProof out/boston-barf-proof-f15-half.jpg --frame=15 --scale=0.5 --gl=swangle --timeout=480000 --concurrency=1 --browser-executable=$CHROME
+          test -s out/boston-barf-proof-f15-half.jpg
+          ls -la out/boston-barf-proof-f15-half.jpg
+      - name: Proof still full size (frame 15, 1080x1920)
+        working-directory: rick-clips
+        run: |
+          CHROME=$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux/chrome | head -1)
+          npx remotion still src/index.ts BostonBarfProof out/boston-barf-proof-f15.jpg --frame=15 --gl=swangle --timeout=480000 --concurrency=1 --browser-executable=$CHROME
+          test -s out/boston-barf-proof-f15.jpg
+          ls -la out/boston-barf-proof-f15.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boston-barf-proof-stills
+          path: |
+            rick-clips/out/boston-barf-proof-f15.jpg
+            rick-clips/out/boston-barf-proof-f15-half.jpg
+          retention-days: 7
