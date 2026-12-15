@@ -1,0 +1,94 @@
+name: boston-barf-demo
+# Boston se Calcutta Barf — PREMIUM 12s DEMO (BostonBarfDemo, 1080x1920,
+# 30fps, 360 frames). Segments: film t 0-4.0 (hook) + 5.833-9.833 (crowd)
+# + 64.2-68.2 (mechanism). Audio cut from the same final m4a segments.
+# Abid verdicts this demo BEFORE the full film re-render is dispatched.
+# Frame-count gate uses nokey=1 (trailing-comma bug lesson, v1 run #1).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    name: demo (360f premium proof)
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project bundle (gate)
+        run: |
+          test -f boston-barf-bundle.tar.gz || { echo "ERROR: boston-barf-bundle.tar.gz missing at repo root"; exit 1; }
+          tar xzf boston-barf-bundle.tar.gz
+          ls rick-clips/ rick-clips/src/shorts/boston-barf/ rick-clips/public/
+          grep -q BostonBarfDemo rick-clips/src/Root.tsx || { echo "ERROR: BostonBarfDemo not registered — old v1 bundle uploaded?"; exit 1; }
+          test -f rick-clips/public/boston-barf-final-audio.m4a || { echo "ERROR: final audio m4a missing"; exit 1; }
+          test ! -f rick-clips/public/boston-barf-final-audio.wav || { echo "ERROR: wav inside bundle — must be m4a only"; exit 1; }
+          echo "BUNDLE OK"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install studio deps
+        working-directory: rick-clips
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck (must pass before any render)
+        working-directory: rick-clips
+        run: npx tsc --noEmit
+      - name: Install Chromium + system deps (Playwright; layered, retried — proven pattern)
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            if npx -y playwright@1.49.1 install --with-deps chromium; then ok=1; break; fi
+            echo "with-deps attempt $i failed - retrying in 20s"; sleep 20
+          done
+          if [ "$ok" != "1" ]; then
+            echo "Fallback: browser-only install, deps separately (best effort)"
+            npx -y playwright@1.49.1 install chromium
+            sudo apt-get update -y || true
+            npx -y playwright@1.49.1 install-deps chromium || true
+          fi
+          ls -la ~/.cache/ms-playwright/ || true
+      - name: Render demo frames
+        working-directory: rick-clips
+        run: |
+          CHROME=$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux/chrome | head -1)
+          test -n "$CHROME" || { echo "ERROR: Playwright Chromium not found"; exit 1; }
+          mkdir -p out
+          npx remotion render src/index.ts BostonBarfDemo "out/demo-muted.mp4" \
+            --frames=0-359 --codec=h264 --crf=17 --x264-preset=fast \
+            --gl=swangle --concurrency=2 --timeout=480000 --muted \
+            --browser-executable=$CHROME
+          test -s "out/demo-muted.mp4" || { echo "ERROR: demo mp4 missing/empty"; exit 1; }
+          ls -la "out/demo-muted.mp4"
+      - name: Mux segment audio + frame gate + stills
+        working-directory: rick-clips
+        run: |
+          command -v ffprobe >/dev/null || { sudo apt-get update -y && sudo apt-get install -y ffmpeg; }
+          GOT=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 "out/demo-muted.mp4")
+          echo "demo frames: got=$GOT expect=360"
+          test "$GOT" = "360" || { echo "ERROR: demo frame count mismatch"; exit 1; }
+          ffmpeg -v error -y -i public/boston-barf-final-audio.m4a -filter_complex \
+            "[0:a]atrim=0:4,asetpts=PTS-STARTPTS[a1];[0:a]atrim=5.833:9.833,asetpts=PTS-STARTPTS[a2];[0:a]atrim=64.2:68.2,asetpts=PTS-STARTPTS[a3];[a1][a2][a3]concat=n=3:v=0:a=1[aout]" \
+            -map "[aout]" -c:a aac -b:a 192k out/demo-audio.m4a
+          mkdir -p out/final
+          ffmpeg -v error -y -i out/demo-muted.mp4 -i out/demo-audio.m4a \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a copy -movflags +faststart \
+            out/final/Boston-Barf-Premium-Demo-12s.mp4
+          ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,r_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 out/final/Boston-Barf-Premium-Demo-12s.mp4 | tee out/final/QC.txt
+          ffmpeg -nostats -i out/final/Boston-Barf-Premium-Demo-12s.mp4 -vn -af loudnorm=I=-14:TP=-1:LRA=11:print_format=json -f null - 2>&1 | tail -14 >> out/final/QC.txt || true
+          sha256sum out/final/Boston-Barf-Premium-Demo-12s.mp4 | tee -a out/final/QC.txt
+          # 8 eye-check stills across the 12s (hook/crowd/mechanism)
+          for i in 0 1 2 3 4 5 6 7; do
+            T=$(python3 -c "print(0.7 + $i * 1.5)")
+            ffmpeg -v error -y -ss $T -i out/final/Boston-Barf-Premium-Demo-12s.mp4 -frames:v 1 -vf scale=540:960 out/final/demo-still-$i.jpg
+          done
+          ffmpeg -v error -y -i out/final/demo-still-%d.jpg -filter_complex "tile=4x2:margin=4:padding=4" -frames:v 1 out/final/demo-contact-sheet.jpg
+          ls -la out/final/
+          echo "DEMO OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boston-barf-demo-final
+          path: rick-clips/out/final/
+          if-no-files-found: error
+          retention-days: 7
