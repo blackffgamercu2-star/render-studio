@@ -114,7 +114,7 @@ jobs:
         run: |
           command -v ffprobe >/dev/null || { sudo apt-get update -y && sudo apt-get install -y ffmpeg; }
           EXPECT=$((END - START))
-          GOT=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "out/boston-barf-chunk-$CHUNK_N.mp4")
+          GOT=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 "out/boston-barf-chunk-$CHUNK_N.mp4")
           echo "chunk $CHUNK_N frames: got=$GOT expect=$EXPECT"
           test "$GOT" = "$EXPECT" || { echo "ERROR: chunk $CHUNK_N frame count mismatch"; exit 1; }
           ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,pix_fmt -of default=noprint_wrappers=1 "out/boston-barf-chunk-$CHUNK_N.mp4"
@@ -235,7 +235,7 @@ jobs:
           for N in 0 1 2 3 4 5; do
             F="chunks/boston-barf-chunk-$N.mp4"
             test -s "$F" || { echo "ERROR: $F missing/empty" | tee -a "$QC"; exit 1; }
-            GOT=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "$F")
+            GOT=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 "$F")
             echo "chunk $N frames=$GOT expect=419" | tee -a "$QC"
             test "$GOT" = "419" || { echo "ERROR: chunk $N frame count mismatch" | tee -a "$QC"; exit 1; }
             TOTAL=$((TOTAL + GOT))
@@ -248,7 +248,7 @@ jobs:
           CONCAT_METHOD="stream-copy"
           ffmpeg -v error -y -f concat -safe 0 -i concat-list.txt -c copy picture.mp4 || CONCAT_METHOD="copy-failed"
           if [ "$CONCAT_METHOD" = "stream-copy" ]; then
-            PF=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 picture.mp4)
+            PF=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 picture.mp4)
             echo "concat copy picture frames=$PF" | tee -a "$QC"
             test "$PF" = "2514" || CONCAT_METHOD="copy-count-mismatch"
           fi
@@ -256,7 +256,7 @@ jobs:
             echo "WARN: concat stream copy unusable ($CONCAT_METHOD) — re-encoding picture crf17" | tee -a "$QC"
             ffmpeg -v error -y -f concat -safe 0 -i concat-list.txt \
               -c:v libx264 -crf 17 -preset medium -pix_fmt yuv420p -r 30 -an picture.mp4
-            PF=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 picture.mp4)
+            PF=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 picture.mp4)
             echo "concat re-encode picture frames=$PF" | tee -a "$QC"
             test "$PF" = "2514" || { echo "ERROR: re-encoded picture frame count mismatch" | tee -a "$QC"; exit 1; }
             CONCAT_METHOD="re-encode-crf17"
@@ -302,7 +302,7 @@ jobs:
           # Final verification.
           echo "--- final ffprobe ---" | tee -a "$QC"
           ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,r_frame_rate,pix_fmt -show_entries format=duration,size -of default=noprint_wrappers=1 final/Boston-se-Calcutta-Barf.mp4 | tee -a "$QC"
-          FF=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 final/Boston-se-Calcutta-Barf.mp4)
+          FF=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of default=noprint_wrappers=1:nokey=1 final/Boston-se-Calcutta-Barf.mp4)
           echo "final video frames=$FF expect=2514" | tee -a "$QC"
           test "$FF" = "2514" || { echo "ERROR: final frame count mismatch" | tee -a "$QC"; exit 1; }
           # Black-frame scan: full-file blackdetect, segments >=0.5s at
